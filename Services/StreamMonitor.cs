@@ -1,0 +1,81 @@
+﻿using TwitchNotifier.Models;
+
+namespace TwitchNotifier.Services;
+
+public class StreamMonitor
+{
+    private readonly Func<Task<List<StreamInfo>>> _fetchLive;
+    private readonly StreamTracker _tracker;
+    private readonly NotificationService _notifier;
+    private readonly TimeSpan _interval;
+    private CancellationTokenSource? _cts;
+    private bool _hadError;
+
+    public event Action<string>? OnError;
+    public event Action? OnRecovered;
+
+    public StreamMonitor(
+        Func<Task<List<StreamInfo>>> fetchLive,
+        StreamTracker tracker,
+        NotificationService notifier,
+        TimeSpan interval)
+    {
+        _fetchLive = fetchLive;
+        _tracker = tracker;
+        _notifier = notifier;
+        _interval = interval;
+    }
+
+    public void Start()
+    {
+        if (_cts != null) return; // ya está corriendo
+        _cts = new CancellationTokenSource();
+        _ = RunAsync(_cts.Token);
+    }
+
+    public void Stop()
+    {
+        _cts?.Cancel();
+        _cts = null;
+    }
+
+    private async Task RunAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(_interval);
+
+        // Primera revisión inmediata, luego cada intervalo
+        do
+        {
+            await CheckOnceAsync();
+        }
+        while (await WaitNextTickAsync(timer, ct));
+    }
+
+    private static async Task<bool> WaitNextTickAsync(PeriodicTimer timer, CancellationToken ct)
+    {
+        try { return await timer.WaitForNextTickAsync(ct); }
+        catch (OperationCanceledException) { return false; }
+    }
+
+    private async Task CheckOnceAsync()
+    {
+        try
+        {
+            var live = await _fetchLive();
+
+            if (_hadError)
+            {
+                _hadError = false;
+                OnRecovered?.Invoke();
+            }
+
+            foreach (var stream in _tracker.GetNewStreams(live))
+                _notifier.ShowLive(stream);
+        }
+        catch (Exception ex)
+        {
+            _hadError = true;
+            OnError?.Invoke(ex.Message);
+        }
+    }
+}
