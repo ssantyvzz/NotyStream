@@ -14,16 +14,20 @@ public class StreamMonitor
     public event Action<string>? OnError;
     public event Action? OnRecovered;
 
+    private bool _silentFirstCheck;
+
     public StreamMonitor(
         Func<Task<List<StreamInfo>>> fetchLive,
         StreamTracker tracker,
         NotificationService notifier,
-        TimeSpan interval)
+        TimeSpan interval,
+        bool silentFirstCheck = false)
     {
         _fetchLive = fetchLive;
         _tracker = tracker;
         _notifier = notifier;
         _interval = interval;
+        _silentFirstCheck = silentFirstCheck;
     }
 
     public void Start()
@@ -69,8 +73,20 @@ public class StreamMonitor
                 OnRecovered?.Invoke();
             }
 
-            foreach (var stream in _tracker.GetNewStreams(live))
+            var newStreams = _tracker.GetNewStreams(live);
+
+            if (_silentFirstCheck)
+            {
+                // Solo se registran los directos en curso, sin avisar
+                _silentFirstCheck = false;
+                return;
+            }
+
+            foreach (var stream in newStreams)
                 _notifier.ShowLive(stream);
+
+            if (newStreams.Count > 0)
+                _notifier.PlayCustomSound();
         }
         catch (Exception ex)
         {

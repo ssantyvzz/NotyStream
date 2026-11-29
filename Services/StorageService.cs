@@ -23,6 +23,8 @@ public class StorageService
 
     public bool SettingsExist() => File.Exists(SettingsPath);
 
+    public bool NotifiedExists() => File.Exists(NotifiedPath);
+
     public AppSettings LoadSettings()
     {
         try

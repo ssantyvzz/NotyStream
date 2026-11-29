@@ -148,6 +148,35 @@ public class TwitchUserService
         return result;
     }
 
+    public async Task<List<FollowedChannel>> GetFollowedChannelsAsync()
+    {
+        var token = await GetValidTokenAsync();
+        var result = new List<FollowedChannel>();
+        string? cursor = null;
+
+        do
+        {
+            var url = $"https://api.twitch.tv/helix/channels/followed?user_id={token.UserId}&first=100"
+                      + (cursor != null ? $"&after={cursor}" : "");
+
+            var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Add("Client-Id", _clientId);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+
+            var resp = await _http.SendAsync(req);
+            if (!resp.IsSuccessStatusCode)
+                throw new Exception($"Error en /channels/followed ({(int)resp.StatusCode}): " +
+                                    await resp.Content.ReadAsStringAsync());
+
+            var page = (await resp.Content.ReadFromJsonAsync<ChannelsPage>())!;
+            result.AddRange(page.Data.Select(c => new FollowedChannel(c.Login, c.Name)));
+            cursor = page.Pagination?.Cursor;
+        }
+        while (!string.IsNullOrEmpty(cursor));
+
+        return result.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     // ---------- Helpers y DTOs ----------
     private static FormUrlEncodedContent Form(params (string k, string v)[] p) =>
         new(p.ToDictionary(x => x.k, x => x.v));
@@ -169,5 +198,13 @@ public class TwitchUserService
     private record PaginationInfo([property: JsonPropertyName("cursor")] string? Cursor);
     private record FollowedPage(
         [property: JsonPropertyName("data")] List<StreamInfo> Data,
+        [property: JsonPropertyName("pagination")] PaginationInfo? Pagination);
+
+    private record ChannelItem(
+        [property: JsonPropertyName("broadcaster_login")] string Login,
+        [property: JsonPropertyName("broadcaster_name")] string Name);
+
+    private record ChannelsPage(
+        [property: JsonPropertyName("data")] List<ChannelItem> Data,
         [property: JsonPropertyName("pagination")] PaginationInfo? Pagination);
 }

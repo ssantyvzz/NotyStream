@@ -361,3 +361,9 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Local data
+settings.json
+user_token.json
+notified.json
+notification.wav
