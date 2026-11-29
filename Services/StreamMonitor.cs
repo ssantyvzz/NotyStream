@@ -7,14 +7,19 @@ public class StreamMonitor
     private readonly Func<Task<List<StreamInfo>>> _fetchLive;
     private readonly StreamTracker _tracker;
     private readonly NotificationService _notifier;
-    private readonly TimeSpan _interval;
+    private TimeSpan _interval;
+    private PeriodicTimer? _timer;
     private CancellationTokenSource? _cts;
     private bool _hadError;
+    private bool _silentFirstCheck;
 
     public event Action<string>? OnError;
     public event Action? OnRecovered;
 
-    private bool _silentFirstCheck;
+    /// <summary>
+    /// Si devuelve true, la app sigue vigilando y registrando directos, pero no avisa.
+    /// </summary>
+    public Func<bool>? PauseCheck { get; set; }
 
     public StreamMonitor(
         Func<Task<List<StreamInfo>>> fetchLive,
@@ -43,16 +48,35 @@ public class StreamMonitor
         _cts = null;
     }
 
+    /// <summary>Cambia el intervalo sin reiniciar el monitor.</summary>
+    public void SetInterval(TimeSpan interval)
+    {
+        _interval = interval;
+        try
+        {
+            if (_timer != null) _timer.Period = interval;
+        }
+        catch (ObjectDisposedException) { /* el monitor se estaba deteniendo */ }
+    }
+
     private async Task RunAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(_interval);
+        _timer = timer;
 
-        // Primera revisión inmediata, luego cada intervalo
-        do
+        try
         {
-            await CheckOnceAsync();
+            // Primera revisión inmediata, luego cada intervalo
+            do
+            {
+                await CheckOnceAsync(ct);
+            }
+            while (await WaitNextTickAsync(timer, ct));
         }
-        while (await WaitNextTickAsync(timer, ct));
+        finally
+        {
+            if (_timer == timer) _timer = null;
+        }
     }
 
     private static async Task<bool> WaitNextTickAsync(PeriodicTimer timer, CancellationToken ct)
@@ -61,15 +85,19 @@ public class StreamMonitor
         catch (OperationCanceledException) { return false; }
     }
 
-    private async Task CheckOnceAsync()
+    private async Task CheckOnceAsync(CancellationToken ct)
     {
         try
         {
             var live = await _fetchLive();
 
+            // Si te detuvieron (por ejemplo al cerrar sesión) durante la consulta, no se avisa
+            if (ct.IsCancellationRequested) return;
+
             if (_hadError)
             {
                 _hadError = false;
+                LogService.Info("Consulta recuperada.");
                 OnRecovered?.Invoke();
             }
 
@@ -77,19 +105,34 @@ public class StreamMonitor
 
             if (_silentFirstCheck)
             {
-                // Solo se registran los directos en curso, sin avisar
                 _silentFirstCheck = false;
+                LogService.Info($"Primer arranque silencioso: {newStreams.Count} directos registrados sin avisar.");
+                return;
+            }
+
+            if (PauseCheck?.Invoke() == true)
+            {
+                if (newStreams.Count > 0)
+                    LogService.Info($"En pausa: {newStreams.Count} directos registrados sin avisar.");
                 return;
             }
 
             foreach (var stream in newStreams)
+            {
                 _notifier.ShowLive(stream);
+                LogService.Info($"Aviso: {stream.UserLogin} - {stream.GameName}");
+            }
 
             if (newStreams.Count > 0)
                 _notifier.PlayCustomSound();
         }
         catch (Exception ex)
         {
+            if (ct.IsCancellationRequested) return;
+
+            if (!_hadError) // solo el primer error de la racha
+                LogService.Error("Fallo al consultar Twitch", ex);
+
             _hadError = true;
             OnError?.Invoke(ex.Message);
         }

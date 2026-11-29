@@ -1,4 +1,4 @@
-﻿using Microsoft.Toolkit.Uwp.Notifications;
+﻿using CommunityToolkit.WinUI.Notifications;
 using System.Diagnostics;
 using System.Media;
 using TwitchNotifier.Models;

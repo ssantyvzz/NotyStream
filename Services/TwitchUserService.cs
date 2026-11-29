@@ -87,35 +87,44 @@ public class TwitchUserService
     }
 
     // ---------- Renovación ----------
+    private readonly SemaphoreSlim _tokenLock = new(1, 1);
+
     private async Task<UserToken> GetValidTokenAsync()
     {
-        if (_token == null) throw new Exception("No has iniciado sesión.");
-        if (DateTime.UtcNow < _token.ExpiresAt.AddMinutes(-5)) return _token;
+        await _tokenLock.WaitAsync();
+        try
+        {
+            if (_token == null) throw new Exception("No has iniciado sesión.");
+            if (DateTime.UtcNow < _token.ExpiresAt.AddMinutes(-5)) return _token;
 
-        var fields = new List<(string, string)>
+            var fields = new List<(string, string)>
         {
             ("client_id", _clientId),
             ("grant_type", "refresh_token"),
             ("refresh_token", _token.RefreshToken)
         };
-        if (!string.IsNullOrWhiteSpace(_clientSecret))
-            fields.Add(("client_secret", _clientSecret));
+            if (!string.IsNullOrWhiteSpace(_clientSecret))
+                fields.Add(("client_secret", _clientSecret));
 
-        var resp = await _http.PostAsync("https://id.twitch.tv/oauth2/token", Form(fields.ToArray()));
-        if (!resp.IsSuccessStatusCode)
-        {
-            // Refresh token inválido o revocado: hay que volver a iniciar sesión
-            _token = null;
-            _storage.SaveToken(null);
-            throw new Exception("La sesión expiró. Inicia sesión de nuevo desde el menú.");
+            var resp = await _http.PostAsync("https://id.twitch.tv/oauth2/token", Form(fields.ToArray()));
+            if (!resp.IsSuccessStatusCode)
+            {
+                _token = null;
+                _storage.SaveToken(null);
+                throw new Exception("La sesión expiró. Inicia sesión de nuevo desde el menú.");
+            }
+
+            var t = (await resp.Content.ReadFromJsonAsync<TokenResponse>())!;
+            _token.AccessToken = t.AccessToken;
+            _token.RefreshToken = t.RefreshToken; // Twitch puede rotarlo
+            _token.ExpiresAt = DateTime.UtcNow.AddSeconds(t.ExpiresIn);
+            _storage.SaveToken(_token);
+            return _token;
         }
-
-        var t = (await resp.Content.ReadFromJsonAsync<TokenResponse>())!;
-        _token.AccessToken = t.AccessToken;
-        _token.RefreshToken = t.RefreshToken; // Twitch puede rotarlo
-        _token.ExpiresAt = DateTime.UtcNow.AddSeconds(t.ExpiresIn);
-        _storage.SaveToken(_token);
-        return _token;
+        finally
+        {
+            _tokenLock.Release();
+        }
     }
 
     // ---------- Directos de los canales que sigues ----------
@@ -177,6 +186,37 @@ public class TwitchUserService
         return result.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    public async Task<string> GetDisplayNameAsync()
+    {
+        var token = await GetValidTokenAsync();
+        var req = new HttpRequestMessage(HttpMethod.Get, "https://api.twitch.tv/helix/users");
+        req.Headers.Add("Client-Id", _clientId);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+
+        var resp = await _http.SendAsync(req);
+        resp.EnsureSuccessStatusCode();
+
+        var data = await resp.Content.ReadFromJsonAsync<UsersFullResponse>();
+        var u = data!.Data[0];
+        return string.IsNullOrWhiteSpace(u.DisplayName) ? u.Login : u.DisplayName;
+    }
+
+    public async Task LogoutAsync()
+    {
+        var token = _token;
+        _token = null;
+        _storage.SaveToken(null);
+        if (token == null) return;
+
+        // Avisa a Twitch para invalidar el token; si falla, no importa
+        try
+        {
+            await _http.PostAsync("https://id.twitch.tv/oauth2/revoke",
+                Form(("client_id", _clientId), ("token", token.AccessToken)));
+        }
+        catch { }
+    }
+
     // ---------- Helpers y DTOs ----------
     private static FormUrlEncodedContent Form(params (string k, string v)[] p) =>
         new(p.ToDictionary(x => x.k, x => x.v));
@@ -207,4 +247,11 @@ public class TwitchUserService
     private record ChannelsPage(
         [property: JsonPropertyName("data")] List<ChannelItem> Data,
         [property: JsonPropertyName("pagination")] PaginationInfo? Pagination);
+
+    private record UserFull(
+        [property: JsonPropertyName("login")] string Login,
+        [property: JsonPropertyName("display_name")] string DisplayName);
+
+    private record UsersFullResponse(
+        [property: JsonPropertyName("data")] List<UserFull> Data);
 }
