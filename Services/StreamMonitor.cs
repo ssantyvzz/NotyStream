@@ -117,6 +117,13 @@ public class StreamMonitor
                 return;
             }
 
+            if (newStreams.Count > 0)
+            {
+                // Espera (unos segundos como máximo) a que estén los avatares para el toast
+                await _notifier.PrepareAsync(newStreams);
+                if (ct.IsCancellationRequested) return;
+            }
+
             foreach (var stream in newStreams)
             {
                 _notifier.ShowLive(stream);

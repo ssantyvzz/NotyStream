@@ -24,6 +24,13 @@ public class StreamInfo
 
     [JsonPropertyName("started_at")]
     public DateTime StartedAt { get; set; }
+
+    // Nuevos: ya vienen en la misma respuesta de Twitch, no cuestan una consulta extra
+    [JsonPropertyName("viewer_count")]
+    public int ViewerCount { get; set; }
+
+    [JsonPropertyName("thumbnail_url")]
+    public string ThumbnailUrl { get; set; } = "";
 }
 
 public class StreamsResponse

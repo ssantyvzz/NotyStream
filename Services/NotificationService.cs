@@ -11,6 +11,9 @@ public class NotificationService
     private SoundPlayer? _player;
     private bool _soundEnabled = true;
 
+    /// <summary>Si está asignado, los avisos muestran el avatar del streamer.</summary>
+    public AvatarService? Avatars { get; set; }
+
     public NotificationService()
     {
         ToastNotificationManagerCompat.OnActivated += toastArgs =>
@@ -50,6 +53,26 @@ public class NotificationService
         }
     }
 
+    /// <summary>
+    /// Se llama antes de mostrar los avisos: espera (como máximo unos segundos) a que los
+    /// avatares estén descargados, para que salgan en el toast. Si tarda, se muestra sin avatar.
+    /// </summary>
+    public async Task PrepareAsync(IEnumerable<StreamInfo> streams)
+    {
+        var avatars = Avatars;
+        if (avatars == null) return;
+
+        try
+        {
+            var task = avatars.EnsureAsync(streams.Select(s => s.UserLogin));
+            await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(4)));
+        }
+        catch
+        {
+            // Sin avatar no pasa nada
+        }
+    }
+
     public void ShowLive(StreamInfo stream)
     {
         // El toast va en silencio si el sonido está apagado o si lo reproducimos nosotros
@@ -61,6 +84,11 @@ public class NotificationService
             .AddText($"🔴 {stream.UserName} está en vivo")
             .AddText(stream.Title)
             .AddText(string.IsNullOrWhiteSpace(stream.GameName) ? "Sin categoría" : stream.GameName);
+
+        // Avatar circular (debe ser un archivo local: las apps de escritorio no admiten imágenes web)
+        var avatarPath = Avatars?.GetCachedPath(stream.UserLogin);
+        if (avatarPath != null)
+            builder.AddAppLogoOverride(new Uri(avatarPath), ToastGenericAppLogoCrop.Circle);
 
         if (silent)
             builder.AddAudio(new ToastAudio { Silent = true });
@@ -74,7 +102,7 @@ public class NotificationService
         lock (_soundLock) _player?.Play();
     }
 
-    /// <summary>Para el botón "Probar sonido".</summary>
+    /// <summary>Para vistas previas del sonido.</summary>
     public void PreviewSound()
     {
         lock (_soundLock)

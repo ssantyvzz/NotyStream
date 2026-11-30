@@ -201,6 +201,33 @@ public class TwitchUserService
         return string.IsNullOrWhiteSpace(u.DisplayName) ? u.Login : u.DisplayName;
     }
 
+    public async Task<Dictionary<string, string>> GetProfileImageUrlsAsync(IReadOnlyList<string> logins)
+    {
+        var result = new Dictionary<string, string>();
+        var token = await GetValidTokenAsync();
+
+        // Twitch acepta hasta 100 canales por petición
+        foreach (var chunk in logins.Chunk(100))
+        {
+            var query = string.Join("&", chunk.Select(l => $"login={Uri.EscapeDataString(l)}"));
+
+            var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.twitch.tv/helix/users?{query}");
+            req.Headers.Add("Client-Id", _clientId);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+
+            var resp = await _http.SendAsync(req);
+            if (!resp.IsSuccessStatusCode)
+                throw new Exception($"Error en /users ({(int)resp.StatusCode}): " +
+                                    await resp.Content.ReadAsStringAsync());
+
+            var data = await resp.Content.ReadFromJsonAsync<UsersImagesResponse>();
+            foreach (var u in data!.Data)
+                result[u.Login.ToLower()] = u.ProfileImageUrl;
+        }
+
+        return result;
+    }
+
     public async Task LogoutAsync()
     {
         var token = _token;
@@ -251,6 +278,13 @@ public class TwitchUserService
     private record UserFull(
         [property: JsonPropertyName("login")] string Login,
         [property: JsonPropertyName("display_name")] string DisplayName);
+
+    private record UserImage(
+        [property: JsonPropertyName("login")] string Login,
+        [property: JsonPropertyName("profile_image_url")] string ProfileImageUrl);
+
+    private record UsersImagesResponse(
+        [property: JsonPropertyName("data")] List<UserImage> Data);
 
     private record UsersFullResponse(
         [property: JsonPropertyName("data")] List<UserFull> Data);

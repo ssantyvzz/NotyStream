@@ -10,10 +10,12 @@ public class TrayApplicationContext : ApplicationContext
     private readonly AppSettings _settings;
     private readonly TwitchUserService _user;
     private readonly NotificationService _notifier;
+    private readonly AvatarService _avatars;
     private readonly StreamMonitor _monitor;
     private readonly NotifyIcon _tray;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _statusItem;
+    private readonly ToolStripMenuItem _liveItem;
     private readonly ToolStripMenuItem _resumeItem;
     private readonly System.Windows.Forms.Timer _uiTimer;
 
@@ -24,6 +26,10 @@ public class TrayApplicationContext : ApplicationContext
     // Pausa de avisos: 0 = sin pausa; si no, momento (en ticks) hasta el que dura
     private long _pausedUntilTicks;
     private bool _wasPaused;
+
+    // Última foto de los directos de tus seguidos (la escribe el monitor, la lee la interfaz)
+    private volatile LiveSnapshot? _snapshot;
+    private LiveListForm? _liveForm;
 
     public TrayApplicationContext()
     {
@@ -65,11 +71,27 @@ public class TrayApplicationContext : ApplicationContext
         _notifier = new NotificationService();
         _notifier.ConfigureSound(_settings.SoundEnabled, _settings.CustomSoundPath);
 
+        // Avatares: se descargan una vez a %AppData%\TwitchNotifier\cache\avatars
+        _avatars = new AvatarService(
+            Path.Combine(_storage.Folder, "cache", "avatars"),
+            logins => _user.GetProfileImageUrlsAsync(logins));
+        _avatars.AvatarsUpdated += () =>
+        {
+            try { _menu.BeginInvoke(RefreshLiveUi); } // la lista se redibuja con los avatares nuevos
+            catch (Exception) { /* la aplicación se está cerrando */ }
+        };
+        _notifier.Avatars = _avatars;
+
         var interval = TimeSpan.FromSeconds(Math.Max(15, _settings.IntervalSeconds));
 
         _monitor = new StreamMonitor(async () =>
         {
             var all = await _user.GetFollowedLiveStreamsAsync();
+
+            // La lista muestra todos los directos, incluidos los silenciados
+            PublishSnapshot(all);
+
+            // Los avisos, en cambio, excluyen a los silenciados
             lock (_mutedLock)
                 return all.Where(s => !_muted.Contains(s.UserLogin.ToLower())).ToList();
         }, tracker, _notifier, interval, firstRun)
@@ -79,6 +101,10 @@ public class TrayApplicationContext : ApplicationContext
 
         // ---------- Menú de la bandeja ----------
         _statusItem = new ToolStripMenuItem("Iniciando...") { Enabled = false };
+
+        _liveItem = new ToolStripMenuItem("En directo ahora");
+        _liveItem.Font = new Font(_liveItem.Font, FontStyle.Bold);
+        _liveItem.Click += (s, e) => ShowLiveList();
 
         var pauseMenu = new ToolStripMenuItem("Pausar avisos");
         pauseMenu.DropDownItems.Add("30 minutos", null, (s, e) => SetPause(30));
@@ -93,6 +119,7 @@ public class TrayApplicationContext : ApplicationContext
         _menu = new ContextMenuStrip();
         _menu.Items.Add(_statusItem);
         _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(_liveItem);
         _menu.Items.Add("Configuración...", null, (s, e) => OpenSettings());
         _menu.Items.Add(pauseMenu);
         _menu.Items.Add("Iniciar sesión con Twitch", null, async (s, e) => await LoginAndStartAsync());
@@ -110,7 +137,12 @@ public class TrayApplicationContext : ApplicationContext
             Visible = true,
             ContextMenuStrip = _menu
         };
-        _tray.DoubleClick += (s, e) => OpenSettings();
+
+        // Clic izquierdo en el ícono = lista de directos (el derecho abre el menú)
+        _tray.MouseClick += (s, e) =>
+        {
+            if (e.Button == MouseButtons.Left) ShowLiveList();
+        };
 
         // ---------- Eventos del monitor (llegan desde otro hilo) ----------
         _monitor.OnError += msg =>
@@ -125,6 +157,59 @@ public class TrayApplicationContext : ApplicationContext
         _uiTimer.Start();
 
         _menu.BeginInvoke(async () => await LoginAndStartAsync());
+    }
+
+    // =====================================================================
+    //  Lista de directos
+    // =====================================================================
+    /// <summary>Se llama desde el hilo del monitor.</summary>
+    private void PublishSnapshot(List<StreamInfo> all)
+    {
+        _snapshot = new LiveSnapshot(all, DateTime.Now);
+
+        // Descarga en segundo plano los avatares que falten (sin esperar)
+        _ = _avatars.EnsureAsync(all.Select(s => s.UserLogin).ToList());
+
+        try
+        {
+            _menu.BeginInvoke(RefreshLiveUi);
+        }
+        catch (Exception)
+        {
+            // La aplicación se está cerrando
+        }
+    }
+
+    private void RefreshLiveUi()
+    {
+        var snap = _snapshot;
+        int n = snap?.Streams.Count ?? 0;
+
+        _liveItem.Text = n > 0 ? $"En directo ahora ({n})" : "En directo ahora";
+        _tray.Text = n > 0 ? $"Twitch Notifier · {n} en directo" : "Twitch Notifier";
+
+        if (_liveForm != null && !_liveForm.IsDisposed)
+            _liveForm.UpdateSnapshot(snap);
+    }
+
+    private void ShowLiveList()
+    {
+        if (_liveForm != null && !_liveForm.IsDisposed)
+        {
+            if (_liveForm.WindowState == FormWindowState.Minimized)
+                _liveForm.WindowState = FormWindowState.Normal;
+            _liveForm.Activate();
+            return;
+        }
+
+        _liveForm = new LiveListForm(_snapshot, IsMutedLogin, _avatars.GetCachedPath);
+        _liveForm.FormClosed += (s, e) => _liveForm = null;
+        _liveForm.Show();
+    }
+
+    private bool IsMutedLogin(string login)
+    {
+        lock (_mutedLock) return _muted.Contains(login.ToLower());
     }
 
     // =====================================================================
@@ -263,6 +348,9 @@ public class TrayApplicationContext : ApplicationContext
         }
 
         _storage.SaveSettings(_settings);
+
+        // La lista de directos marca los silenciados, así que se refresca
+        RefreshLiveUi();
     }
 
     private void ApplySound(SettingsForm form)
@@ -336,6 +424,10 @@ public class TrayApplicationContext : ApplicationContext
     {
         _monitor.Stop();
         await _user.LogoutAsync();
+
+        _snapshot = null; // la lista deja de mostrar datos de la cuenta anterior
+        RefreshLiveUi();
+
         _statusItem.Text = "Sin sesión";
         LogService.Info("Sesión cerrada por el usuario.");
     }
