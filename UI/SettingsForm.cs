@@ -1,9 +1,10 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Media;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using TwitchNotifier.Models;
+using TwitchNotifier.Services;
 
 namespace TwitchNotifier;
 
@@ -13,7 +14,10 @@ public record SettingsActions(
     Func<Task<string>> GetAccountName,
     Func<Task> Logout,
     Action<int> SetPause,          // 0 = reanudar, -1 = hasta reanudar, >0 = minutos
-    Func<string> GetPauseStatus);
+    Func<string> GetPauseStatus,
+    Func<Task> SendTestNotification,
+    Func<Task<UpdateOutcome>> CheckUpdates,
+    Action OpenUpdatePage);
 
 public class SettingsForm : Form
 {
@@ -44,6 +48,12 @@ public class SettingsForm : Form
     private readonly NumericUpDown _interval = new();
     private readonly CheckBox _startup = new() { Text = "Iniciar con Windows", AutoSize = true };
     private readonly Label _pauseStatus = new() { AutoSize = true };
+    private readonly CheckBox _notifyAfterPause = new()
+    {
+        Text = "Al reanudar, avisar de los directos que empezaron durante la pausa",
+        AutoSize = true,
+        MaximumSize = new Size(440, 0)
+    };
 
     // ----- Sonido -----
     private readonly CheckBox _soundOn = new() { Text = "Sonido activado", AutoSize = true };
@@ -57,6 +67,12 @@ public class SettingsForm : Form
     private readonly Label _account = new() { AutoSize = true, MaximumSize = new Size(440, 0) };
     private readonly Button _logoutBtn = new() { Text = "Cerrar sesión", AutoSize = true, Enabled = false };
 
+    // ----- Acerca de / actualizaciones -----
+    private readonly CheckBox _checkUpdates = new() { Text = "Buscar actualizaciones automáticamente", AutoSize = true };
+    private readonly Button _checkNowBtn = new() { Text = "Buscar ahora", AutoSize = true };
+    private readonly Button _openUpdateBtn = new() { Text = "Abrir página de descarga", AutoSize = true, Visible = false };
+    private readonly Label _updateStatus = new() { AutoSize = true, MaximumSize = new Size(440, 0) };
+
     // ----- Resultados (se leen si el diálogo devuelve OK) -----
     public int IntervalSeconds { get; private set; }
     public bool StartWithWindows { get; private set; }
@@ -64,6 +80,8 @@ public class SettingsForm : Form
     public string? NewSoundSource { get; private set; }
     public bool ResetSound { get; private set; }
     public List<string> MutedChannels { get; private set; }
+    public bool NotifyAfterPause { get; private set; }
+    public bool CheckUpdates { get; private set; }
 
     public SettingsForm(AppSettings settings, bool startWithWindows, string dataFolder,
         string logPath, bool isLoggedIn, SettingsActions actions)
@@ -89,6 +107,10 @@ public class SettingsForm : Form
 
         _startup.Checked = startWithWindows;
         _soundOn.Checked = settings.SoundEnabled;
+        _notifyAfterPause.Checked = settings.NotifyAfterPause;
+        _checkUpdates.Checked = settings.CheckUpdates;
+        NotifyAfterPause = settings.NotifyAfterPause;
+        CheckUpdates = settings.CheckUpdates;
 
         BuildUi();
         UpdateSoundLabel();
@@ -223,9 +245,11 @@ public class SettingsForm : Form
         p.Controls.Add(_pauseStatus);
         p.Controls.Add(HRow(PauseButton("30 min", 30), PauseButton("1 hora", 60), PauseButton("2 horas", 120)));
         p.Controls.Add(HRow(PauseButton("Hasta reanudar", -1), PauseButton("Reanudar ahora", 0)));
+        p.Controls.Add(_notifyAfterPause);
         p.Controls.Add(Hint(
-            "La pausa se aplica al instante. Durante la pausa la app sigue vigilando pero no avisa, " +
-            "y los directos que empiecen en ese tiempo no se avisarán al reanudar."));
+            "La pausa se aplica al instante. Durante la pausa la app sigue vigilando pero no avisa. " +
+            "Con la casilla marcada, al reanudar recibirás los avisos de los directos que empezaron " +
+            "mientras tanto (hasta 5, más un resumen del resto). La casilla se aplica al guardar."));
 
         tab.Controls.Add(p);
         return tab;
@@ -399,9 +423,14 @@ public class SettingsForm : Form
         };
         p.Controls.Add(HRow(btnChoose, btnPlay, btnReset));
 
+        var btnTest = new Button { Text = "Enviar aviso de prueba", AutoSize = true };
+        btnTest.Click += async (s, e) => await SendTestAsync(btnTest);
+        p.Controls.Add(HRow(btnTest));
+
         p.Controls.Add(Hint(
             "Solo archivos .wav sin comprimir (PCM). El archivo se copia a la carpeta de datos de la app. " +
-            "Suena una sola vez por tanda de avisos. Los cambios se aplican al guardar."));
+            "Suena una sola vez por tanda de avisos. Los cambios se aplican al guardar; " +
+            "el aviso de prueba usa la configuración que ya tienes guardada."));
 
         tab.Controls.Add(p);
         return tab;
@@ -467,6 +496,23 @@ public class SettingsForm : Form
             _soundLabel.Text = "Sonido personalizado";
         else
             _soundLabel.Text = "Sonido de Windows";
+    }
+
+    private async Task SendTestAsync(Button btn)
+    {
+        btn.Enabled = false;
+        try
+        {
+            await _actions.SendTestNotification();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "No se pudo enviar el aviso de prueba: " + ex.Message, "Twitch Notifier");
+        }
+        finally
+        {
+            if (!IsDisposed) btn.Enabled = true;
+        }
     }
 
     // ----- Cuenta -----
@@ -539,9 +585,19 @@ public class SettingsForm : Form
         var p = NewPanel();
 
         p.Controls.Add(Lbl("Twitch Notifier", bold: true));
-        p.Controls.Add(Lbl($"Versión: {GetVersion()}"));
+        p.Controls.Add(Lbl($"Versión: {AppInfo.VersionText}"));
         p.Controls.Add(Lbl($"Runtime: {RuntimeInformation.FrameworkDescription}"));
         p.Controls.Add(Hint("Proyecto personal, no afiliado a Twitch."));
+
+        p.Controls.Add(Lbl("Actualizaciones", bold: true));
+        p.Controls.Add(_checkUpdates);
+        _checkNowBtn.Click += async (s, e) => await CheckUpdatesNowAsync();
+        _openUpdateBtn.Click += (s, e) => _actions.OpenUpdatePage();
+        p.Controls.Add(HRow(_checkNowBtn, _openUpdateBtn));
+        p.Controls.Add(_updateStatus);
+        p.Controls.Add(Hint(
+            "La búsqueda consulta api.github.com una vez al día. La app nunca se actualiza sola: " +
+            "solo te avisa y te lleva a la página de descarga."));
 
         var btnFolder = new Button { Text = "Abrir carpeta de datos", AutoSize = true };
         var btnLog = new Button { Text = "Abrir registro (log)", AutoSize = true };
@@ -557,13 +613,26 @@ public class SettingsForm : Form
         return tab;
     }
 
-    private static string GetVersion()
+    private async Task CheckUpdatesNowAsync()
     {
-        var v = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (string.IsNullOrWhiteSpace(v)) return "desconocida";
-        var plus = v.IndexOf('+');
-        return plus > 0 ? v[..plus] : v;
+        _checkNowBtn.Enabled = false;
+        _updateStatus.Text = "Buscando...";
+        try
+        {
+            var outcome = await _actions.CheckUpdates();
+            if (IsDisposed) return;
+            _updateStatus.Text = outcome.Message;
+            _openUpdateBtn.Visible = outcome.UpdateAvailable;
+        }
+        catch (Exception ex)
+        {
+            if (IsDisposed) return;
+            _updateStatus.Text = "No se pudo comprobar: " + ex.Message;
+        }
+        finally
+        {
+            if (!IsDisposed) _checkNowBtn.Enabled = true;
+        }
     }
 
     private void OpenPath(string path)
@@ -585,6 +654,8 @@ public class SettingsForm : Form
     {
         IntervalSeconds = (int)_interval.Value;
         StartWithWindows = _startup.Checked;
+        NotifyAfterPause = _notifyAfterPause.Checked;
+        CheckUpdates = _checkUpdates.Checked;
         SoundEnabled = _soundOn.Checked;
         ResetSound = _resetSound;
         NewSoundSource = _resetSound ? null : _pendingSource;

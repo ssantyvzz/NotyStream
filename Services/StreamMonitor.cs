@@ -1,9 +1,12 @@
-﻿using TwitchNotifier.Models;
+using TwitchNotifier.Models;
 
 namespace TwitchNotifier.Services;
 
 public class StreamMonitor
 {
+    // Tras una pausa se avisan como máximo estos directos; del resto se muestra un resumen
+    private const int MaxAfterPause = 5;
+
     private readonly Func<Task<List<StreamInfo>>> _fetchLive;
     private readonly StreamTracker _tracker;
     private readonly NotificationService _notifier;
@@ -12,14 +15,19 @@ public class StreamMonitor
     private CancellationTokenSource? _cts;
     private bool _hadError;
     private bool _silentFirstCheck;
+    private bool _pausedLastCheck;
 
     public event Action<string>? OnError;
     public event Action? OnRecovered;
 
-    /// <summary>
-    /// Si devuelve true, la app sigue vigilando y registrando directos, pero no avisa.
-    /// </summary>
+    /// <summary>Si devuelve true, la app sigue vigilando pero no avisa.</summary>
     public Func<bool>? PauseCheck { get; set; }
+
+    /// <summary>
+    /// Si devuelve true, durante la pausa no se registra ningún directo, para avisar
+    /// al reanudar de los que empezaron mientras tanto.
+    /// </summary>
+    public Func<bool>? NotifyAfterPause { get; set; }
 
     public StreamMonitor(
         Func<Task<List<StreamInfo>>> fetchLive,
@@ -101,6 +109,14 @@ public class StreamMonitor
                 OnRecovered?.Invoke();
             }
 
+            bool paused = PauseCheck?.Invoke() == true;
+            bool resuming = _pausedLastCheck && !paused;
+            _pausedLastCheck = paused;
+
+            // En pausa y con "avisar al reanudar": no se toca el registro de directos,
+            // así los que empiecen ahora se avisarán cuando termine la pausa
+            if (paused && NotifyAfterPause?.Invoke() == true) return;
+
             var newStreams = _tracker.GetNewStreams(live);
 
             if (_silentFirstCheck)
@@ -110,28 +126,43 @@ public class StreamMonitor
                 return;
             }
 
-            if (PauseCheck?.Invoke() == true)
+            if (paused)
             {
                 if (newStreams.Count > 0)
                     LogService.Info($"En pausa: {newStreams.Count} directos registrados sin avisar.");
                 return;
             }
 
-            if (newStreams.Count > 0)
+            if (newStreams.Count == 0) return;
+
+            // Al reanudar puede haber muchos: se avisan los de más espectadores y un resumen del resto
+            var toShow = newStreams;
+            int overflow = 0;
+            if (resuming && newStreams.Count > MaxAfterPause)
             {
-                // Espera (unos segundos como máximo) a que estén los avatares para el toast
-                await _notifier.PrepareAsync(newStreams);
-                if (ct.IsCancellationRequested) return;
+                toShow = newStreams.OrderByDescending(s => s.ViewerCount).Take(MaxAfterPause).ToList();
+                overflow = newStreams.Count - MaxAfterPause;
+                LogService.Info($"Pausa terminada: {newStreams.Count} directos nuevos; se avisan {MaxAfterPause} y se resume el resto.");
+            }
+            else if (resuming)
+            {
+                LogService.Info($"Pausa terminada: {newStreams.Count} directos nuevos.");
             }
 
-            foreach (var stream in newStreams)
+            // Espera (unos segundos como máximo) a que estén los avatares para el toast
+            await _notifier.PrepareAsync(toShow);
+            if (ct.IsCancellationRequested) return;
+
+            foreach (var stream in toShow)
             {
                 _notifier.ShowLive(stream);
                 LogService.Info($"Aviso: {stream.UserLogin} - {stream.GameName}");
             }
 
-            if (newStreams.Count > 0)
-                _notifier.PlayCustomSound();
+            if (overflow > 0)
+                _notifier.ShowMore(overflow);
+
+            _notifier.PlayCustomSound();
         }
         catch (Exception ex)
         {

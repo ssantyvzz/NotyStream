@@ -1,4 +1,4 @@
-﻿namespace TwitchNotifier.Models;
+namespace TwitchNotifier.Models;
 
 public class AppSettings
 {
@@ -9,4 +9,11 @@ public class AppSettings
 
     public bool SoundEnabled { get; set; } = true;
     public string CustomSoundPath { get; set; } = ""; // vacío = sonido de Windows
+
+    // Al reanudar una pausa, avisar de los directos que empezaron mientras tanto
+    public bool NotifyAfterPause { get; set; } = true;
+
+    // Búsqueda de actualizaciones en GitHub (una vez al día)
+    public bool CheckUpdates { get; set; } = true;
+    public string LastUpdateNotified { get; set; } = ""; // para avisar una sola vez por versión
 }

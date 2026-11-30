@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using TwitchNotifier.Models;
 using TwitchNotifier.Services;
 
@@ -11,6 +11,10 @@ public class TrayApplicationContext : ApplicationContext
     private readonly TwitchUserService _user;
     private readonly NotificationService _notifier;
     private readonly AvatarService _avatars;
+    private readonly UpdateChecker _updates = new();
+    private readonly ToolStripMenuItem _updateItem;
+    private readonly System.Windows.Forms.Timer _updateTimer;
+    private UpdateInfo? _updateInfo;
     private readonly StreamMonitor _monitor;
     private readonly NotifyIcon _tray;
     private readonly ContextMenuStrip _menu;
@@ -96,7 +100,8 @@ public class TrayApplicationContext : ApplicationContext
                 return all.Where(s => !_muted.Contains(s.UserLogin.ToLower())).ToList();
         }, tracker, _notifier, interval, firstRun)
         {
-            PauseCheck = IsPaused
+            PauseCheck = IsPaused,
+            NotifyAfterPause = () => _settings.NotifyAfterPause
         };
 
         // ---------- Menú de la bandeja ----------
@@ -105,6 +110,9 @@ public class TrayApplicationContext : ApplicationContext
         _liveItem = new ToolStripMenuItem("En directo ahora");
         _liveItem.Font = new Font(_liveItem.Font, FontStyle.Bold);
         _liveItem.Click += (s, e) => ShowLiveList();
+
+        _updateItem = new ToolStripMenuItem("⬆ Nueva versión disponible") { Visible = false };
+        _updateItem.Click += (s, e) => OpenUpdatePage();
 
         var pauseMenu = new ToolStripMenuItem("Pausar avisos");
         pauseMenu.DropDownItems.Add("30 minutos", null, (s, e) => SetPause(30));
@@ -120,6 +128,7 @@ public class TrayApplicationContext : ApplicationContext
         _menu.Items.Add(_statusItem);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(_liveItem);
+        _menu.Items.Add(_updateItem);
         _menu.Items.Add("Configuración...", null, (s, e) => OpenSettings());
         _menu.Items.Add(pauseMenu);
         _menu.Items.Add("Iniciar sesión con Twitch", null, async (s, e) => await LoginAndStartAsync());
@@ -155,6 +164,16 @@ public class TrayApplicationContext : ApplicationContext
         _uiTimer = new System.Windows.Forms.Timer { Interval = 15000 };
         _uiTimer.Tick += (s, e) => RefreshPauseUi();
         _uiTimer.Start();
+
+        // Búsqueda de actualizaciones: la primera al minuto de arrancar y luego una vez al día
+        _updateTimer = new System.Windows.Forms.Timer { Interval = 60_000 };
+        _updateTimer.Tick += async (s, e) =>
+        {
+            _updateTimer.Interval = 24 * 60 * 60 * 1000;
+            if (_settings.CheckUpdates)
+                await CheckUpdatesAsync(manual: false);
+        };
+        _updateTimer.Start();
 
         _menu.BeginInvoke(async () => await LoginAndStartAsync());
     }
@@ -283,7 +302,10 @@ public class TrayApplicationContext : ApplicationContext
                 GetAccountName: () => _user.GetDisplayNameAsync(),
                 Logout: LogoutAsync,
                 SetPause: SetPause,
-                GetPauseStatus: GetPauseStatus);
+                GetPauseStatus: GetPauseStatus,
+                SendTestNotification: SendTestNotificationAsync,
+                CheckUpdates: () => CheckUpdatesAsync(manual: true),
+                OpenUpdatePage: OpenUpdatePage);
 
             List<string> muted;
             lock (_mutedLock) muted = _muted.ToList();
@@ -294,7 +316,9 @@ public class TrayApplicationContext : ApplicationContext
                 IntervalSeconds = _settings.IntervalSeconds,
                 SoundEnabled = _settings.SoundEnabled,
                 CustomSoundPath = _settings.CustomSoundPath,
-                MutedChannels = muted
+                MutedChannels = muted,
+                NotifyAfterPause = _settings.NotifyAfterPause,
+                CheckUpdates = _settings.CheckUpdates
             };
 
             using var form = new SettingsForm(working, StartupService.IsEnabled(),
@@ -335,6 +359,10 @@ public class TrayApplicationContext : ApplicationContext
             LogService.Error("No se pudo cambiar el inicio con Windows", ex);
             MessageBox.Show("No se pudo cambiar el inicio con Windows: " + ex.Message, "Twitch Notifier");
         }
+
+        // Pausa y actualizaciones
+        _settings.NotifyAfterPause = form.NotifyAfterPause;
+        _settings.CheckUpdates = form.CheckUpdates;
 
         // Sonido
         ApplySound(form);
@@ -433,6 +461,91 @@ public class TrayApplicationContext : ApplicationContext
     }
 
     // =====================================================================
+    //  Aviso de prueba y actualizaciones
+    // =====================================================================
+    private async Task SendTestNotificationAsync()
+    {
+        // Si hay alguien en directo, se usa su canal para ver también el avatar real
+        var live = _snapshot?.Streams.OrderByDescending(s => s.ViewerCount).FirstOrDefault();
+
+        var sample = live != null
+            ? new StreamInfo
+            {
+                UserLogin = live.UserLogin,
+                UserName = live.UserName,
+                GameName = live.GameName,
+                Title = "[Prueba] " + live.Title
+            }
+            : new StreamInfo
+            {
+                UserLogin = "twitch",
+                UserName = "Aviso de prueba",
+                GameName = "Just Chatting",
+                Title = "Así se verá un aviso cuando alguien inicie directo"
+            };
+
+        if (live != null)
+            await _notifier.PrepareAsync(new[] { sample }); // para que salga el avatar
+
+        _notifier.ShowLive(sample);
+        _notifier.PlayCustomSound();
+    }
+
+    private async Task<UpdateOutcome> CheckUpdatesAsync(bool manual)
+    {
+        if (!AppInfo.UpdatesConfigured)
+            return new UpdateOutcome("La búsqueda de actualizaciones no está configurada en esta compilación.", false);
+
+        try
+        {
+            var info = await _updates.CheckAsync();
+
+            if (info == null)
+            {
+                _updateInfo = null;
+                _updateItem.Visible = false;
+                return new UpdateOutcome($"Estás al día (versión {AppInfo.VersionText}).", false);
+            }
+
+            _updateInfo = info;
+            _updateItem.Text = $"⬆ Nueva versión disponible: {info.Version}";
+            _updateItem.Visible = true;
+
+            // Con toast solo se avisa una vez por versión; en el menú queda visible
+            if (!manual && _settings.LastUpdateNotified != info.Version)
+            {
+                _settings.LastUpdateNotified = info.Version;
+                _storage.SaveSettings(_settings);
+                _notifier.ShowUpdate(info);
+                LogService.Info($"Versión nueva disponible: {info.Version}");
+            }
+
+            return new UpdateOutcome(
+                $"Hay una versión nueva: {info.Version} (tienes la {AppInfo.VersionText}).", true);
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("No se pudo buscar actualizaciones", ex);
+            return new UpdateOutcome("No se pudo comprobar: " + ex.Message, false);
+        }
+    }
+
+    private void OpenUpdatePage()
+    {
+        var url = _updateInfo?.Url;
+        if (url == null || !url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase)) return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("No se pudo abrir la página de la versión", ex);
+        }
+    }
+
+    // =====================================================================
     //  Utilidades
     // =====================================================================
     private static Icon GetAppIcon()
@@ -458,6 +571,8 @@ public class TrayApplicationContext : ApplicationContext
     {
         _uiTimer.Stop();
         _uiTimer.Dispose();
+        _updateTimer.Stop();
+        _updateTimer.Dispose();
         _monitor.Stop();
         _tray.Visible = false;
         _tray.Dispose();

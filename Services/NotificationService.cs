@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.WinUI.Notifications;
+using CommunityToolkit.WinUI.Notifications;
 using System.Diagnostics;
 using System.Media;
 using TwitchNotifier.Models;
@@ -94,6 +94,26 @@ public class NotificationService
             builder.AddAudio(new ToastAudio { Silent = true });
 
         builder.Show();
+    }
+
+    /// <summary>Resumen cuando, tras una pausa, hay más directos de los que conviene avisar uno a uno.</summary>
+    public void ShowMore(int count)
+    {
+        new ToastContentBuilder()
+            .AddArgument("action", "none")
+            .AddText($"+{count} canales más en directo")
+            .AddText("Haz clic izquierdo en el ícono de la bandeja para ver la lista.")
+            .Show();
+    }
+
+    /// <summary>Aviso de versión nueva; al hacer clic abre la página de la release.</summary>
+    public void ShowUpdate(UpdateInfo info)
+    {
+        new ToastContentBuilder()
+            .AddArgument("url", info.Url)
+            .AddText("⬆ Nueva versión de Twitch Notifier")
+            .AddText($"La versión {info.Version} ya está disponible. Haz clic para ver las novedades y descargarla.")
+            .Show();
     }
 
     /// <summary>Se llama una vez por tanda de avisos.</summary>

@@ -119,6 +119,7 @@ public class TwitchUserService
             _token.RefreshToken = t.RefreshToken; // Twitch puede rotarlo
             _token.ExpiresAt = DateTime.UtcNow.AddSeconds(t.ExpiresIn);
             _storage.SaveToken(_token);
+            LogService.Info("Token de usuario renovado.");
             return _token;
         }
         finally
