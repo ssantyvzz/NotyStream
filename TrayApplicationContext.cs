@@ -81,7 +81,17 @@ public class TrayApplicationContext : ApplicationContext
         tracker.OnStateChanged += state => _storage.SaveNotified(state);
 
         _notifier = new NotificationService();
-        _notifier.ConfigureSound(_settings.SoundEnabled, _settings.CustomSoundPath);
+
+        // Sonido: quien instala la app por primera vez empieza con uno de los incluidos
+        if (!_storage.SettingsExist() && string.IsNullOrWhiteSpace(_settings.SoundChoice))
+            _settings.SoundChoice = SoundCatalog.DefaultForNewUsers;
+
+        var soundChoice = SoundCatalog.Resolve(_settings);
+        if (!_notifier.ConfigureSound(_settings.SoundEnabled, soundChoice, _settings.CustomSoundPath))
+        {
+            LogService.Info($"No se pudo cargar el sonido '{soundChoice}'; se usa el de Windows.");
+            _notifier.ConfigureSound(_settings.SoundEnabled, SoundCatalog.Windows, null);
+        }
 
         // Avatares: se descargan una vez a %AppData%\NotyStream\cache\avatars
         _avatars = new AvatarService(
@@ -331,6 +341,7 @@ public class TrayApplicationContext : ApplicationContext
                 IntervalSeconds = _settings.IntervalSeconds,
                 SoundEnabled = _settings.SoundEnabled,
                 CustomSoundPath = _settings.CustomSoundPath,
+                SoundChoice = _settings.SoundChoice,
                 MutedChannels = muted,
                 NotifyAfterPause = _settings.NotifyAfterPause,
                 CheckUpdates = _settings.CheckUpdates
@@ -399,19 +410,16 @@ public class TrayApplicationContext : ApplicationContext
     private void ApplySound(SettingsForm form)
     {
         _settings.SoundEnabled = form.SoundEnabled;
-        var dest = Path.Combine(_storage.Folder, "notification.wav");
+        _settings.SoundChoice = form.SoundChoice;
 
-        if (form.ResetSound)
+        // Si elegiste un archivo nuevo, se copia a la carpeta de datos (reemplaza al anterior).
+        // El archivo propio se conserva aunque cambies a otro sonido, para poder volver a él.
+        if (form.NewSoundSource != null)
         {
-            _notifier.ConfigureSound(false, null); // suelta el archivo
-            try { if (File.Exists(dest)) File.Delete(dest); } catch { /* no es crítico */ }
-            _settings.CustomSoundPath = "";
-        }
-        else if (form.NewSoundSource != null)
-        {
+            var dest = Path.Combine(_storage.Folder, "notification.wav");
             try
             {
-                _notifier.ConfigureSound(false, null); // suelta el archivo anterior
+                _notifier.ConfigureSound(false, SoundCatalog.Windows, null); // suelta el archivo anterior
                 File.Copy(form.NewSoundSource, dest, overwrite: true);
                 _settings.CustomSoundPath = dest;
             }
@@ -419,18 +427,22 @@ public class TrayApplicationContext : ApplicationContext
             {
                 LogService.Error("No se pudo copiar el sonido elegido", ex);
                 MessageBox.Show("No se pudo guardar el sonido elegido: " + ex.Message, "NotyStream");
+
+                if (_settings.SoundChoice == SoundCatalog.Custom)
+                    _settings.SoundChoice = SoundCatalog.Windows;
             }
         }
 
-        // Si el sonido está activado y el archivo no carga, vuelve al de Windows
-        if (_settings.SoundEnabled && !_notifier.ConfigureSound(true, _settings.CustomSoundPath))
+        if (!_settings.SoundEnabled)
         {
-            _settings.CustomSoundPath = "";
-            _notifier.ConfigureSound(true, null);
+            _notifier.ConfigureSound(false, _settings.SoundChoice ?? SoundCatalog.Windows, _settings.CustomSoundPath);
         }
-        else if (!_settings.SoundEnabled)
+        else if (!_notifier.ConfigureSound(true, _settings.SoundChoice ?? SoundCatalog.Windows, _settings.CustomSoundPath))
         {
-            _notifier.ConfigureSound(false, _settings.CustomSoundPath);
+            // Si el sonido no carga, se vuelve al de Windows para no quedarse sin aviso sonoro
+            LogService.Info($"No se pudo cargar el sonido '{_settings.SoundChoice}'; se usa el de Windows.");
+            _settings.SoundChoice = SoundCatalog.Windows;
+            _notifier.ConfigureSound(true, SoundCatalog.Windows, null);
         }
     }
 
@@ -521,7 +533,7 @@ public class TrayApplicationContext : ApplicationContext
             await _notifier.PrepareAsync(new[] { sample }); // para que salga el avatar
 
         _notifier.ShowLive(sample);
-        _notifier.PlayCustomSound();
+        _notifier.PlaySelectedSound();
     }
 
     private async Task<UpdateOutcome> CheckUpdatesAsync(bool manual)

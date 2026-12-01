@@ -9,6 +9,7 @@ public class NotificationService
 {
     private readonly object _soundLock = new();
     private SoundPlayer? _player;
+    private Stream? _playerStream;
     private bool _soundEnabled = true;
 
     /// <summary>Si está asignado, los avisos muestran el avatar del streamer.</summary>
@@ -36,25 +37,42 @@ public class NotificationService
     }
 
     /// <summary>
-    /// Configura el sonido. Devuelve true si el archivo personalizado se cargó bien.
-    /// Con path vacío usa el sonido de Windows.
+    /// Configura el sonido de los avisos. <paramref name="choice"/> es "windows" (lo reproduce el
+    /// propio toast), "custom" (archivo de <paramref name="customPath"/>) o un sonido incluido en la app.
+    /// Devuelve false si el sonido pedido no se pudo cargar; en ese caso no queda ningún sonido propio activo.
     /// </summary>
-    public bool ConfigureSound(bool enabled, string? path)
+    public bool ConfigureSound(bool enabled, string choice, string? customPath)
     {
         lock (_soundLock)
         {
             _soundEnabled = enabled;
+
             _player?.Dispose();
             _player = null;
+            _playerStream?.Dispose();
+            _playerStream = null;
 
-            if (!enabled || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-                return string.IsNullOrWhiteSpace(path); // sin archivo no es un error
+            if (!enabled || choice == SoundCatalog.Windows) return true;
 
             try
             {
-                var player = new SoundPlayer(path);
-                player.Load(); // lanza excepción si no es un WAV válido
-                _player = player;
+                if (choice == SoundCatalog.Custom)
+                {
+                    if (string.IsNullOrWhiteSpace(customPath) || !File.Exists(customPath)) return false;
+
+                    var file = new SoundPlayer(customPath);
+                    file.Load(); // lanza excepción si no es un WAV válido
+                    _player = file;
+                    return true;
+                }
+
+                var stream = SoundCatalog.OpenBundled(choice);
+                if (stream == null) return false;
+
+                var bundled = new SoundPlayer(stream);
+                bundled.Load();
+                _player = bundled;
+                _playerStream = stream; // debe seguir abierto mientras exista el reproductor
                 return true;
             }
             catch
@@ -137,8 +155,8 @@ public class NotificationService
             .Show();
     }
 
-    /// <summary>Se llama una vez por tanda de avisos.</summary>
-    public void PlayCustomSound()
+    /// <summary>Reproduce el sonido elegido (incluido o propio); se llama una vez por tanda de avisos.</summary>
+    public void PlaySelectedSound()
     {
         lock (_soundLock) _player?.Play();
     }

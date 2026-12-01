@@ -171,7 +171,7 @@ public class StreamMonitor
             if (overflow > 0)
                 _notifier.ShowMore(overflow);
 
-            _notifier.PlayCustomSound();
+            _notifier.PlaySelectedSound();
         }
         catch (Exception) when (ct.IsCancellationRequested)
         {

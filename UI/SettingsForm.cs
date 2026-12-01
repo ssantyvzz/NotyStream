@@ -57,11 +57,13 @@ public class SettingsForm : Form
 
     // ----- Sonido -----
     private readonly CheckBox _soundOn = new() { Text = "Sonido activado", AutoSize = true };
-    private readonly Label _soundLabel = new() { AutoSize = true };
+    private readonly ListBox _soundList = new() { Width = 360, Height = 120, IntegralHeight = false };
     private readonly string _currentCustomPath;
-    private string? _pendingSource;
-    private bool _resetSound;
+    private string? _pendingSource;       // archivo elegido en esta sesión (se copia al guardar)
+    private int _lastSoundIndex;
+    private bool _loadingSound = true;    // evita reaccionar a cambios hechos por código
     private SoundPlayer? _preview;
+    private Stream? _previewStream;
 
     // ----- Cuenta -----
     private readonly Label _account = new() { AutoSize = true, MaximumSize = new Size(440, 0) };
@@ -78,7 +80,7 @@ public class SettingsForm : Form
     public bool StartWithWindows { get; private set; }
     public bool SoundEnabled { get; private set; }
     public string? NewSoundSource { get; private set; }
-    public bool ResetSound { get; private set; }
+    public string SoundChoice { get; private set; } = SoundCatalog.Windows;
     public List<string> MutedChannels { get; private set; }
     public bool NotifyAfterPause { get; private set; }
     public bool CheckUpdates { get; private set; }
@@ -103,6 +105,7 @@ public class SettingsForm : Form
         IntervalSeconds = settings.IntervalSeconds;
         StartWithWindows = startWithWindows;
         SoundEnabled = settings.SoundEnabled;
+        SoundChoice = SoundCatalog.Resolve(settings);
         MutedChannels = _mutedInitial.OrderBy(x => x).ToList();
 
         _startup.Checked = startWithWindows;
@@ -113,7 +116,6 @@ public class SettingsForm : Form
         CheckUpdates = settings.CheckUpdates;
 
         BuildUi();
-        UpdateSoundLabel();
         RefreshPauseStatus();
         UpdateCount();
     }
@@ -182,6 +184,8 @@ public class SettingsForm : Form
         {
             _preview?.Dispose();
             _preview = null;
+            _previewStream?.Dispose();
+            _previewStream = null;
         };
     }
 
@@ -400,6 +404,15 @@ public class SettingsForm : Form
     }
 
     // ----- Sonido -----
+    private class SoundItem
+    {
+        public string Id { get; init; } = "";
+        public string Name { get; set; } = "";
+        public override string ToString() => Name;
+    }
+
+    private bool HasCustomSound => _pendingSource != null || _currentCustomPath.Length > 0;
+
     private TabPage BuildSoundTab()
     {
         var tab = new TabPage("Sonido");
@@ -407,43 +420,87 @@ public class SettingsForm : Form
 
         p.Controls.Add(Lbl("Sonido de notificación", bold: true));
         p.Controls.Add(_soundOn);
-        p.Controls.Add(Lbl("Sonido actual:"));
-        p.Controls.Add(_soundLabel);
+        p.Controls.Add(Lbl("Elige el sonido (al seleccionarlo se reproduce):"));
 
-        var btnChoose = new Button { Text = "Elegir .wav...", AutoSize = true };
+        // El de Windows, los que vienen con la app y el propio de cada persona
+        foreach (var option in SoundCatalog.All)
+            _soundList.Items.Add(new SoundItem { Id = option.Id, Name = option.Name });
+
+        _soundList.SelectedIndex = Math.Max(0, FindSoundIndex(SoundCatalog.Resolve(_settings)));
+        _lastSoundIndex = _soundList.SelectedIndex;
+        UpdateCustomItemText();
+        _soundList.SelectedIndexChanged += OnSoundSelectionChanged;
+        _loadingSound = false;
+        p.Controls.Add(_soundList);
+
         var btnPlay = new Button { Text = "Probar", AutoSize = true };
-        var btnReset = new Button { Text = "Usar sonido de Windows", AutoSize = true };
-        btnChoose.Click += (s, e) => ChooseSound();
-        btnPlay.Click += (s, e) => PreviewSound();
-        btnReset.Click += (s, e) =>
+        var btnChoose = new Button { Text = "Elegir archivo .wav...", AutoSize = true };
+        btnPlay.Click += (s, e) => PreviewSelected();
+        btnChoose.Click += (s, e) =>
         {
-            _pendingSource = null;
-            _resetSound = true;
-            UpdateSoundLabel();
+            if (!ChooseSound()) return;
+            SelectSound(SoundCatalog.Custom);
+            PreviewSelected();
         };
-        p.Controls.Add(HRow(btnChoose, btnPlay, btnReset));
+        p.Controls.Add(HRow(btnPlay, btnChoose));
 
         var btnTest = new Button { Text = "Enviar aviso de prueba", AutoSize = true };
         btnTest.Click += async (s, e) => await SendTestAsync(btnTest);
         p.Controls.Add(HRow(btnTest));
 
         p.Controls.Add(Hint(
-            "Solo archivos .wav sin comprimir (PCM). El archivo se copia a la carpeta de datos de la app. " +
-            "Suena una sola vez por tanda de avisos. Los cambios se aplican al guardar; " +
-            "el aviso de prueba usa la configuración que ya tienes guardada."));
+            "Tu archivo propio debe ser un .wav sin comprimir (PCM); se copia a la carpeta de datos de la app " +
+            "y se conserva aunque cambies a otro sonido. Suena una sola vez por tanda de avisos. " +
+            "Los cambios se aplican al guardar; el aviso de prueba usa la configuración que ya tienes guardada."));
 
         tab.Controls.Add(p);
         return tab;
     }
 
-    private void ChooseSound()
+    private int FindSoundIndex(string id)
+    {
+        for (int i = 0; i < _soundList.Items.Count; i++)
+            if (_soundList.Items[i] is SoundItem item && item.Id == id) return i;
+        return -1;
+    }
+
+    private void SelectSound(string id)
+    {
+        int i = FindSoundIndex(id);
+        if (i < 0) return;
+
+        _loadingSound = true;
+        _soundList.SelectedIndex = i;
+        _loadingSound = false;
+        _lastSoundIndex = i;
+    }
+
+    private void OnSoundSelectionChanged(object? sender, EventArgs e)
+    {
+        if (_loadingSound) return;
+        if (_soundList.SelectedItem is not SoundItem item) return;
+
+        // "Personalizado" sin archivo todavía: se pide uno; si se cancela, se vuelve a la opción anterior
+        if (item.Id == SoundCatalog.Custom && !HasCustomSound && !ChooseSound())
+        {
+            _loadingSound = true;
+            _soundList.SelectedIndex = _lastSoundIndex;
+            _loadingSound = false;
+            return;
+        }
+
+        _lastSoundIndex = _soundList.SelectedIndex;
+        PreviewSelected();
+    }
+
+    private bool ChooseSound()
     {
         using var dlg = new OpenFileDialog
         {
             Title = "Elige un sonido de notificación",
             Filter = "Sonido WAV (*.wav)|*.wav"
         };
-        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        if (dlg.ShowDialog(this) != DialogResult.OK) return false;
 
         try
         {
@@ -455,47 +512,65 @@ public class SettingsForm : Form
             MessageBox.Show(this,
                 "No se pudo leer ese archivo. Debe ser un WAV sin comprimir (PCM).",
                 "NotyStream");
-            return;
+            return false;
         }
 
         _pendingSource = dlg.FileName;
-        _resetSound = false;
-        UpdateSoundLabel();
-        PreviewSound();
+        UpdateCustomItemText();
+        return true;
     }
 
-    private void PreviewSound()
+    private void UpdateCustomItemText()
+    {
+        int i = FindSoundIndex(SoundCatalog.Custom);
+        if (i < 0) return;
+
+        var item = (SoundItem)_soundList.Items[i];
+        item.Name = _pendingSource != null
+            ? $"Personalizado: {Path.GetFileName(_pendingSource)} (al guardar)"
+            : _currentCustomPath.Length > 0
+                ? "Personalizado (tu archivo)"
+                : "Personalizado... (elige un archivo)";
+
+        // Volver a asignar el elemento hace que la lista lo redibuje con el texto nuevo
+        _loadingSound = true;
+        _soundList.Items[i] = item;
+        _loadingSound = false;
+    }
+
+    private void PreviewSelected()
     {
         _preview?.Dispose();
         _preview = null;
+        _previewStream?.Dispose();
+        _previewStream = null;
 
-        string? path = _pendingSource
-                       ?? (!_resetSound && _currentCustomPath.Length > 0 ? _currentCustomPath : null);
-
-        if (path == null)
-        {
-            SystemSounds.Asterisk.Play();
-            return;
-        }
+        if (_soundList.SelectedItem is not SoundItem item) return;
 
         try
         {
-            _preview = new SoundPlayer(path);
-            _preview.Play();
+            if (item.Id == SoundCatalog.Windows)
+            {
+                SystemSounds.Asterisk.Play();
+            }
+            else if (item.Id == SoundCatalog.Custom)
+            {
+                var path = _pendingSource ?? _currentCustomPath;
+                if (path.Length == 0) return;
+
+                _preview = new SoundPlayer(path);
+                _preview.Play();
+            }
+            else
+            {
+                _previewStream = SoundCatalog.OpenBundled(item.Id);
+                if (_previewStream == null) return;
+
+                _preview = new SoundPlayer(_previewStream);
+                _preview.Play();
+            }
         }
         catch { /* si falla la vista previa, no es crítico */ }
-    }
-
-    private void UpdateSoundLabel()
-    {
-        if (_resetSound)
-            _soundLabel.Text = "Sonido de Windows (al guardar)";
-        else if (_pendingSource != null)
-            _soundLabel.Text = $"Nuevo: {Path.GetFileName(_pendingSource)} (al guardar)";
-        else if (_currentCustomPath.Length > 0)
-            _soundLabel.Text = "Sonido personalizado";
-        else
-            _soundLabel.Text = "Sonido de Windows";
     }
 
     private async Task SendTestAsync(Button btn)
@@ -657,8 +732,8 @@ public class SettingsForm : Form
         NotifyAfterPause = _notifyAfterPause.Checked;
         CheckUpdates = _checkUpdates.Checked;
         SoundEnabled = _soundOn.Checked;
-        ResetSound = _resetSound;
-        NewSoundSource = _resetSound ? null : _pendingSource;
+        SoundChoice = (_soundList.SelectedItem as SoundItem)?.Id ?? SoundCatalog.Windows;
+        NewSoundSource = _pendingSource;
 
         MutedChannels = _channelsLoaded
             ? _all.Where(r => !r.Avisar).Select(r => r.Login)
