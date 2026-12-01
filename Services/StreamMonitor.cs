@@ -20,6 +20,9 @@ public class StreamMonitor
     public event Action<string>? OnError;
     public event Action? OnRecovered;
 
+    /// <summary>La sesión de Twitch caducó: el monitor se detiene hasta que se inicie sesión de nuevo.</summary>
+    public event Action? OnSessionExpired;
+
     /// <summary>Si devuelve true, la app sigue vigilando pero no avisa.</summary>
     public Func<bool>? PauseCheck { get; set; }
 
@@ -55,6 +58,12 @@ public class StreamMonitor
         _cts?.Cancel();
         _cts = null;
     }
+
+    /// <summary>
+    /// La próxima consulta se trata como una reanudación (por ejemplo, tras volver a iniciar sesión):
+    /// si hay muchos directos nuevos, se avisan los principales y se resume el resto.
+    /// </summary>
+    public void TreatNextCheckAsResume() => _pausedLastCheck = true;
 
     /// <summary>Cambia el intervalo sin reiniciar el monitor.</summary>
     public void SetInterval(TimeSpan interval)
@@ -164,10 +173,20 @@ public class StreamMonitor
 
             _notifier.PlayCustomSound();
         }
+        catch (Exception) when (ct.IsCancellationRequested)
+        {
+            // Te detuvieron durante la consulta (por ejemplo, al cerrar sesión): no es un error
+        }
+        catch (SessionExpiredException ex)
+        {
+            // Sin sesión no tiene sentido seguir consultando cada pocos segundos
+            LogService.Info($"La sesión de Twitch expiró; se detiene la vigilancia. ({ex.Message})");
+            _hadError = false;
+            Stop();
+            OnSessionExpired?.Invoke();
+        }
         catch (Exception ex)
         {
-            if (ct.IsCancellationRequested) return;
-
             if (!_hadError) // solo el primer error de la racha
                 LogService.Error("Fallo al consultar Twitch", ex);
 

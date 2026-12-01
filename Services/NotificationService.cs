@@ -14,11 +14,22 @@ public class NotificationService
     /// <summary>Si está asignado, los avisos muestran el avatar del streamer.</summary>
     public AvatarService? Avatars { get; set; }
 
+    /// <summary>Se dispara cuando el usuario hace clic en el aviso de sesión caducada.</summary>
+    public event Action? LoginRequested;
+
     public NotificationService()
     {
         ToastNotificationManagerCompat.OnActivated += toastArgs =>
         {
             var args = ToastArguments.Parse(toastArgs.Argument);
+
+            // Clic en el aviso de sesión caducada
+            if (args.TryGetValue("action", out var action) && action == "login")
+            {
+                LoginRequested?.Invoke();
+                return;
+            }
+
             if (args.TryGetValue("url", out var url))
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         };
@@ -113,6 +124,16 @@ public class NotificationService
             .AddArgument("url", info.Url)
             .AddText("⬆ Nueva versión de Twitch Notifier")
             .AddText($"La versión {info.Version} ya está disponible. Haz clic para ver las novedades y descargarla.")
+            .Show();
+    }
+
+    /// <summary>Aviso de que la sesión de Twitch caducó; al hacer clic se vuelve a iniciar sesión.</summary>
+    public void ShowSessionExpired()
+    {
+        new ToastContentBuilder()
+            .AddArgument("action", "login")
+            .AddText("Tu sesión de Twitch expiró")
+            .AddText("Haz clic para iniciar sesión de nuevo y seguir recibiendo avisos.")
             .Show();
     }
 

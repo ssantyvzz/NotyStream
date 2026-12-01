@@ -12,6 +12,7 @@ public class TrayApplicationContext : ApplicationContext
     private readonly NotificationService _notifier;
     private readonly AvatarService _avatars;
     private readonly UpdateChecker _updates = new();
+    private bool _sessionExpired;
     private readonly ToolStripMenuItem _updateItem;
     private readonly System.Windows.Forms.Timer _updateTimer;
     private UpdateInfo? _updateInfo;
@@ -40,9 +41,15 @@ public class TrayApplicationContext : ApplicationContext
         // ---------- Configuración ----------
         _settings = _storage.LoadSettings();
 
-        if (!_storage.SettingsExist() || string.IsNullOrWhiteSpace(_settings.ClientId)
-            || _settings.ClientId == "TU_CLIENT_ID")
+        // Client ID: el de settings.json (para quien usa su propia app de Twitch) o, si no hay,
+        // el incorporado en el programa. Así quien instala la app solo tiene que iniciar sesión.
+        var ownClientId = _settings.ClientId?.Trim() ?? "";
+        bool useOwnApp = ownClientId.Length > 0 && ownClientId != "TU_CLIENT_ID";
+        string clientId = useOwnApp ? ownClientId : AppInfo.EmbeddedClientId;
+
+        if (string.IsNullOrWhiteSpace(clientId))
         {
+            // Compilación sin Client ID incorporado (por ejemplo, desde el código fuente)
             if (!_storage.SettingsExist())
             {
                 _settings.ClientId = "TU_CLIENT_ID";
@@ -63,7 +70,8 @@ public class TrayApplicationContext : ApplicationContext
         _muted = new HashSet<string>(_settings.MutedChannels.Select(c => c.Trim().ToLower()));
 
         // ---------- Servicios ----------
-        _user = new TwitchUserService(_settings.ClientId, _settings.ClientSecret, _storage);
+        // El secret solo se usa con una app propia de tipo Confidential; con el Client ID incorporado no hay secret
+        _user = new TwitchUserService(clientId, useOwnApp ? _settings.ClientSecret : "", _storage);
 
         // Primer arranque: registra los directos en curso sin notificar
         bool firstRun = !_storage.NotifiedExists();
@@ -159,6 +167,13 @@ public class TrayApplicationContext : ApplicationContext
 
         _monitor.OnRecovered += () =>
             _menu.BeginInvoke(SetRunningStatus);
+
+        // La sesión caducó: se avisa con un toast y un clic vuelve a iniciar sesión
+        _monitor.OnSessionExpired += () =>
+            _menu.BeginInvoke(HandleSessionExpired);
+
+        _notifier.LoginRequested += () =>
+            _menu.BeginInvoke(async () => await LoginAndStartAsync());
 
         // Revisa cada 15 s si terminó una pausa, para actualizar el texto del menú
         _uiTimer = new System.Windows.Forms.Timer { Interval = 15000 };
@@ -430,11 +445,19 @@ public class TrayApplicationContext : ApplicationContext
             {
                 _statusItem.Text = "Esperando autorización...";
                 MessageBox.Show(
-                    "Se abrirá Twitch en tu navegador para que autorices la app.\n" +
-                    "Acepta el permiso para leer tus canales seguidos.",
+                    (_sessionExpired ? "Tu sesión de Twitch expiró.\n\n" : "") +
+                    "Se abrirá Twitch en tu navegador para que inicies sesión y autorices la app.\n" +
+                    "Solo pide permiso para leer los canales que sigues.",
                     "Twitch Notifier");
                 await _user.LoginAsync();
                 LogService.Info("Sesión iniciada.");
+
+                if (_sessionExpired)
+                {
+                    // Tras una sesión caducada puede haber muchos directos nuevos: se resumen
+                    _sessionExpired = false;
+                    _monitor.TreatNextCheckAsResume();
+                }
             }
 
             SetRunningStatus();
@@ -446,6 +469,16 @@ public class TrayApplicationContext : ApplicationContext
             _statusItem.Text = $"Sin sesión: {Truncate(ex.Message, 35)}";
             MessageBox.Show(ex.Message, "Twitch Notifier");
         }
+    }
+
+    private void HandleSessionExpired()
+    {
+        _sessionExpired = true;
+        _snapshot = null;
+        RefreshLiveUi();
+
+        _statusItem.Text = "Sesión caducada: inicia sesión";
+        _notifier.ShowSessionExpired();
     }
 
     private async Task LogoutAsync()

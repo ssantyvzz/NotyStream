@@ -367,3 +367,5 @@ settings.json
 user_token.json
 notified.json
 notification.wav
+
+*.ps1

@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
@@ -6,14 +7,21 @@ using TwitchNotifier.Models;
 
 namespace TwitchNotifier.Services;
 
+/// <summary>La sesión de Twitch ya no es válida y hay que iniciar sesión de nuevo.</summary>
+public class SessionExpiredException : Exception
+{
+    public SessionExpiredException(string message) : base(message) { }
+}
+
 public class TwitchUserService
 {
     private const string Scope = "user:read:follows";
 
-    private readonly HttpClient _http = new();
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly string _clientId;
     private readonly string _clientSecret;
     private readonly StorageService _storage;
+    private readonly SemaphoreSlim _tokenLock = new(1, 1);
     private UserToken? _token;
 
     public bool IsLoggedIn => _token != null;
@@ -26,7 +34,9 @@ public class TwitchUserService
         _token = storage.LoadToken();
     }
 
-    // ---------- Login (Device Code Flow) ----------
+    // =====================================================================
+    //  Inicio de sesión (Device Code Flow)
+    // =====================================================================
     public async Task LoginAsync(CancellationToken ct = default)
     {
         var resp = await _http.PostAsync("https://id.twitch.tv/oauth2/device",
@@ -36,8 +46,12 @@ public class TwitchUserService
 
         var device = (await resp.Content.ReadFromJsonAsync<DeviceResponse>(cancellationToken: ct))!;
 
-        // Abre el navegador en la página de autorización de Twitch
-        Process.Start(new ProcessStartInfo(device.VerificationUri) { UseShellExecute = true });
+        // Solo se abre la página de autorización si es una dirección https
+        if (!Uri.TryCreate(device.VerificationUri, UriKind.Absolute, out var verifyUri)
+            || verifyUri.Scheme != Uri.UriSchemeHttps)
+            throw new Exception("Twitch devolvió una dirección de autorización no válida.");
+
+        Process.Start(new ProcessStartInfo(verifyUri.ToString()) { UseShellExecute = true });
 
         var deadline = DateTime.UtcNow.AddSeconds(device.ExpiresIn);
         var wait = TimeSpan.FromSeconds(Math.Max(device.Interval, 5));
@@ -80,38 +94,58 @@ public class TwitchUserService
         var req = new HttpRequestMessage(HttpMethod.Get, "https://api.twitch.tv/helix/users");
         req.Headers.Add("Client-Id", _clientId);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        var resp = await _http.SendAsync(req);
+        using var resp = await _http.SendAsync(req);
         resp.EnsureSuccessStatusCode();
         var data = await resp.Content.ReadFromJsonAsync<UsersResponse>();
         return data!.Data[0].Id;
     }
 
-    // ---------- Renovación ----------
-    private readonly SemaphoreSlim _tokenLock = new(1, 1);
+    // =====================================================================
+    //  Sesión: renovación y cierre
+    // =====================================================================
+    private void ClearSession()
+    {
+        _token = null;
+        _storage.SaveToken(null);
+    }
 
     private async Task<UserToken> GetValidTokenAsync()
     {
         await _tokenLock.WaitAsync();
         try
         {
-            if (_token == null) throw new Exception("No has iniciado sesión.");
+            if (_token == null)
+                throw new SessionExpiredException("No has iniciado sesión.");
+
             if (DateTime.UtcNow < _token.ExpiresAt.AddMinutes(-5)) return _token;
 
             var fields = new List<(string, string)>
-        {
-            ("client_id", _clientId),
-            ("grant_type", "refresh_token"),
-            ("refresh_token", _token.RefreshToken)
-        };
+            {
+                ("client_id", _clientId),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", _token.RefreshToken)
+            };
             if (!string.IsNullOrWhiteSpace(_clientSecret))
                 fields.Add(("client_secret", _clientSecret));
 
-            var resp = await _http.PostAsync("https://id.twitch.tv/oauth2/token", Form(fields.ToArray()));
+            using var resp = await _http.PostAsync("https://id.twitch.tv/oauth2/token", Form(fields.ToArray()));
+
             if (!resp.IsSuccessStatusCode)
             {
-                _token = null;
-                _storage.SaveToken(null);
-                throw new Exception("La sesión expiró. Inicia sesión de nuevo desde el menú.");
+                var errorBody = await resp.Content.ReadAsStringAsync();
+
+                if (resp.StatusCode is HttpStatusCode.BadRequest
+                    or HttpStatusCode.Unauthorized
+                    or HttpStatusCode.Forbidden)
+                {
+                    // El refresh token ya no sirve (caducó o fue revocado): hay que iniciar sesión de nuevo
+                    LogService.Info($"Twitch rechazó la renovación del token ({(int)resp.StatusCode}): {errorBody}");
+                    ClearSession();
+                    throw new SessionExpiredException("La sesión de Twitch expiró. Inicia sesión de nuevo.");
+                }
+
+                // Fallo temporal de Twitch: se conserva la sesión y se reintenta en el próximo ciclo
+                throw new Exception($"No se pudo renovar el token ({(int)resp.StatusCode}): {errorBody}");
             }
 
             var t = (await resp.Content.ReadFromJsonAsync<TokenResponse>())!;
@@ -128,7 +162,49 @@ public class TwitchUserService
         }
     }
 
-    // ---------- Directos de los canales que sigues ----------
+    public async Task LogoutAsync()
+    {
+        var token = _token;
+        ClearSession();
+        if (token == null) return;
+
+        // Avisa a Twitch para invalidar el token; si falla, no importa
+        try
+        {
+            using var resp = await _http.PostAsync("https://id.twitch.tv/oauth2/revoke",
+                Form(("client_id", _clientId), ("token", token.AccessToken)));
+        }
+        catch { }
+    }
+
+    // =====================================================================
+    //  Consultas a la API
+    // =====================================================================
+    private async Task<HttpResponseMessage> SendAuthorizedAsync(string url, UserToken token)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.Add("Client-Id", _clientId);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+        return await _http.SendAsync(req);
+    }
+
+    private async Task ThrowIfBadAsync(HttpResponseMessage resp, string what)
+    {
+        if (resp.IsSuccessStatusCode) return;
+
+        if (resp.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            // Token revocado o inválido (por ejemplo, desde las conexiones de tu cuenta de Twitch)
+            LogService.Info($"Twitch respondió 401 en {what}: se cierra la sesión local.");
+            ClearSession();
+            throw new SessionExpiredException("Tu sesión de Twitch ya no es válida. Inicia sesión de nuevo.");
+        }
+
+        throw new Exception($"Error en {what} ({(int)resp.StatusCode}): " +
+                            await resp.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>Directos en vivo de los canales que sigues.</summary>
     public async Task<List<StreamInfo>> GetFollowedLiveStreamsAsync()
     {
         var token = await GetValidTokenAsync();
@@ -138,16 +214,10 @@ public class TwitchUserService
         do
         {
             var url = $"https://api.twitch.tv/helix/streams/followed?user_id={token.UserId}&first=100"
-                      + (cursor != null ? $"&after={cursor}" : "");
+                      + (cursor != null ? $"&after={Uri.EscapeDataString(cursor)}" : "");
 
-            var req = new HttpRequestMessage(HttpMethod.Get, url);
-            req.Headers.Add("Client-Id", _clientId);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
-
-            var resp = await _http.SendAsync(req);
-            if (!resp.IsSuccessStatusCode)
-                throw new Exception($"Error en /streams/followed ({(int)resp.StatusCode}): " +
-                                    await resp.Content.ReadAsStringAsync());
+            using var resp = await SendAuthorizedAsync(url, token);
+            await ThrowIfBadAsync(resp, "/streams/followed");
 
             var page = (await resp.Content.ReadFromJsonAsync<FollowedPage>())!;
             result.AddRange(page.Data.Where(s => s.Type == "live"));
@@ -158,6 +228,7 @@ public class TwitchUserService
         return result;
     }
 
+    /// <summary>Todos los canales que sigues (estén o no en directo).</summary>
     public async Task<List<FollowedChannel>> GetFollowedChannelsAsync()
     {
         var token = await GetValidTokenAsync();
@@ -167,16 +238,10 @@ public class TwitchUserService
         do
         {
             var url = $"https://api.twitch.tv/helix/channels/followed?user_id={token.UserId}&first=100"
-                      + (cursor != null ? $"&after={cursor}" : "");
+                      + (cursor != null ? $"&after={Uri.EscapeDataString(cursor)}" : "");
 
-            var req = new HttpRequestMessage(HttpMethod.Get, url);
-            req.Headers.Add("Client-Id", _clientId);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
-
-            var resp = await _http.SendAsync(req);
-            if (!resp.IsSuccessStatusCode)
-                throw new Exception($"Error en /channels/followed ({(int)resp.StatusCode}): " +
-                                    await resp.Content.ReadAsStringAsync());
+            using var resp = await SendAuthorizedAsync(url, token);
+            await ThrowIfBadAsync(resp, "/channels/followed");
 
             var page = (await resp.Content.ReadFromJsonAsync<ChannelsPage>())!;
             result.AddRange(page.Data.Select(c => new FollowedChannel(c.Login, c.Name)));
@@ -190,18 +255,16 @@ public class TwitchUserService
     public async Task<string> GetDisplayNameAsync()
     {
         var token = await GetValidTokenAsync();
-        var req = new HttpRequestMessage(HttpMethod.Get, "https://api.twitch.tv/helix/users");
-        req.Headers.Add("Client-Id", _clientId);
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
 
-        var resp = await _http.SendAsync(req);
-        resp.EnsureSuccessStatusCode();
+        using var resp = await SendAuthorizedAsync("https://api.twitch.tv/helix/users", token);
+        await ThrowIfBadAsync(resp, "/users");
 
         var data = await resp.Content.ReadFromJsonAsync<UsersFullResponse>();
         var u = data!.Data[0];
         return string.IsNullOrWhiteSpace(u.DisplayName) ? u.Login : u.DisplayName;
     }
 
+    /// <summary>Direcciones de las fotos de perfil de estos canales (clave: login en minúsculas).</summary>
     public async Task<Dictionary<string, string>> GetProfileImageUrlsAsync(IReadOnlyList<string> logins)
     {
         var result = new Dictionary<string, string>();
@@ -212,14 +275,8 @@ public class TwitchUserService
         {
             var query = string.Join("&", chunk.Select(l => $"login={Uri.EscapeDataString(l)}"));
 
-            var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.twitch.tv/helix/users?{query}");
-            req.Headers.Add("Client-Id", _clientId);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
-
-            var resp = await _http.SendAsync(req);
-            if (!resp.IsSuccessStatusCode)
-                throw new Exception($"Error en /users ({(int)resp.StatusCode}): " +
-                                    await resp.Content.ReadAsStringAsync());
+            using var resp = await SendAuthorizedAsync($"https://api.twitch.tv/helix/users?{query}", token);
+            await ThrowIfBadAsync(resp, "/users");
 
             var data = await resp.Content.ReadFromJsonAsync<UsersImagesResponse>();
             foreach (var u in data!.Data)
@@ -229,23 +286,9 @@ public class TwitchUserService
         return result;
     }
 
-    public async Task LogoutAsync()
-    {
-        var token = _token;
-        _token = null;
-        _storage.SaveToken(null);
-        if (token == null) return;
-
-        // Avisa a Twitch para invalidar el token; si falla, no importa
-        try
-        {
-            await _http.PostAsync("https://id.twitch.tv/oauth2/revoke",
-                Form(("client_id", _clientId), ("token", token.AccessToken)));
-        }
-        catch { }
-    }
-
-    // ---------- Helpers y DTOs ----------
+    // =====================================================================
+    //  Utilidades y formatos de respuesta
+    // =====================================================================
     private static FormUrlEncodedContent Form(params (string k, string v)[] p) =>
         new(p.ToDictionary(x => x.k, x => x.v));
 
@@ -264,6 +307,7 @@ public class TwitchUserService
     private record UsersResponse([property: JsonPropertyName("data")] List<UserItem> Data);
 
     private record PaginationInfo([property: JsonPropertyName("cursor")] string? Cursor);
+
     private record FollowedPage(
         [property: JsonPropertyName("data")] List<StreamInfo> Data,
         [property: JsonPropertyName("pagination")] PaginationInfo? Pagination);
@@ -280,13 +324,13 @@ public class TwitchUserService
         [property: JsonPropertyName("login")] string Login,
         [property: JsonPropertyName("display_name")] string DisplayName);
 
+    private record UsersFullResponse(
+        [property: JsonPropertyName("data")] List<UserFull> Data);
+
     private record UserImage(
         [property: JsonPropertyName("login")] string Login,
         [property: JsonPropertyName("profile_image_url")] string ProfileImageUrl);
 
     private record UsersImagesResponse(
         [property: JsonPropertyName("data")] List<UserImage> Data);
-
-    private record UsersFullResponse(
-        [property: JsonPropertyName("data")] List<UserFull> Data);
 }
