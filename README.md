@@ -16,7 +16,7 @@ App ligera para Windows que vive en la bandeja del sistema y te avisa con notifi
 - Ventana de configuración con:
   - **Canales:** lista con buscador para elegir de cuáles recibir avisos.
   - **General:** intervalo de consulta, inicio con Windows y pausa temporal de avisos.
-  - **Sonido:** sonido propio (`.wav`) o el de Windows.
+  - **Sonido:** Elige entre sondios incluidos, un sonido propio (`.wav`) o el de Windows.
   - **Cuenta:** ver con qué cuenta estás conectado y cerrar sesión.
   - **Acerca de:** versión y accesos a la carpeta de datos y al registro.
 - Un solo aviso por directo, también después de reiniciar la app.
