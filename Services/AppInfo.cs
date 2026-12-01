@@ -4,9 +4,9 @@ namespace NotyStream.Services;
 
 public static class AppInfo
 {
-    // CAMBIA ESTO por tu usuario y repositorio de GitHub, por ejemplo "juanperez/twitch-notifier".
-    // Mientras tenga el valor de ejemplo, la búsqueda de actualizaciones queda desactivada.
-    public const string GitHubRepo = "TU_USUARIO/TU_REPOSITORIO";
+    // Repositorio de GitHub donde se publican las versiones (formato "usuario/repositorio").
+    // Se usa para buscar actualizaciones.
+    public const string GitHubRepo = "ssantyvzz/NotyStream";
 
     // Client ID de TU aplicación de Twitch de tipo PUBLIC (https://dev.twitch.tv/console).
     // Un Client ID Public no es secreto: identifica a la app, no da acceso por sí solo.
@@ -17,10 +17,10 @@ public static class AppInfo
     public static string EmbeddedClientId =>
         DefaultClientId.StartsWith("PEGA_AQUI", StringComparison.Ordinal) ? "" : DefaultClientId.Trim();
 
-    public static bool UpdatesConfigured =
+    public static bool UpdatesConfigured =>
         GitHubRepo.Contains('/') && !GitHubRepo.StartsWith("TU_USUARIO", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Versión de la app tal como se muestra, por ejemplo "1.2.0".</summary>
+    /// <summary>Versión de la app tal como se muestra, por ejemplo "2.0.0".</summary>
     public static string VersionText { get; } = ReadVersion();
 
     public static Version? CurrentVersion =>
