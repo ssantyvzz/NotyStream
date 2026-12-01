@@ -1,9 +1,9 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using TwitchNotifier.Models;
+using NotyStream.Models;
 
-namespace TwitchNotifier.Services;
+namespace NotyStream.Services;
 
 public class StorageService
 {
@@ -12,7 +12,7 @@ public class StorageService
 
     private readonly string _folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "TwitchNotifier");
+        "NotyStream");
 
     private string SettingsPath => Path.Combine(_folder, "settings.json");
     private string NotifiedPath => Path.Combine(_folder, "notified.json");

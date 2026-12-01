@@ -1,4 +1,4 @@
-# Twitch Notifier
+﻿# NotyStream
 
 App ligera para Windows que vive en la bandeja del sistema y te avisa con notificaciones nativas cuando los canales que sigues en Twitch inician directo. También te muestra quién está en directo ahora mismo. No necesita tener el navegador abierto.
 
@@ -33,8 +33,8 @@ App ligera para Windows que vive en la bandeja del sistema y te avisa con notifi
 
 No necesitas registrar nada en Twitch: solo iniciar sesión.
 
-1. Descarga el `.zip` desde la sección **Releases**. Antes de extraerlo, haz clic derecho sobre el archivo → **Propiedades** → **Desbloquear**. Extráelo en una carpeta fija, por ejemplo `C:\Apps\TwitchNotifier`.
-2. Ejecuta `TwitchNotifier.exe`. Si Windows muestra un aviso de SmartScreen, es porque la app aún no está firmada digitalmente: elige **Más información → Ejecutar de todas formas**.
+1. Descarga el `.zip` desde la sección **Releases**. Antes de extraerlo, haz clic derecho sobre el archivo → **Propiedades** → **Desbloquear**. Extráelo en una carpeta fija, por ejemplo `C:\Apps\NotyStream`.
+2. Ejecuta `NotyStream.exe`. Si Windows muestra un aviso de SmartScreen, es porque la app aún no está firmada digitalmente: elige **Más información → Ejecutar de todas formas**.
 3. Se abrirá Twitch en el navegador: inicia sesión y autoriza la app. Solo pide permiso de **lectura de los canales que sigues** (`user:read:follows`).
 4. Listo: aparecerá un ícono en la bandeja del sistema (en Windows 11, quizá dentro de la flecha **^**).
 
@@ -42,7 +42,7 @@ Si la sesión caduca (por ejemplo, tras un mes con el equipo apagado), la app te
 
 ### Avanzado: usar tu propia aplicación de Twitch
 
-Si prefieres no usar la aplicación incluida, registra la tuya en la [consola de desarrolladores de Twitch](https://dev.twitch.tv/console) (**OAuth Redirect URL:** `http://localhost`, **Category:** Application Integration) y escribe su `ClientId` en `%AppData%\TwitchNotifier\settings.json`. Si tu aplicación es de tipo *Confidential*, añade también su `ClientSecret`; con *Public* no hace falta.
+Si prefieres no usar la aplicación incluida, registra la tuya en la [consola de desarrolladores de Twitch](https://dev.twitch.tv/console) (**OAuth Redirect URL:** `http://localhost`, **Category:** Application Integration) y escribe su `ClientId` en `%AppData%\NotyStream\settings.json`. Si tu aplicación es de tipo *Confidential*, añade también su `ClientSecret`; con *Public* no hace falta.
 
 
 ## Uso
@@ -52,7 +52,7 @@ Si prefieres no usar la aplicación incluida, registra la tuya en la [consola de
 
 ## Datos y privacidad
 
-Todo se guarda solo en tu equipo, en `%AppData%\TwitchNotifier\`:
+Todo se guarda solo en tu equipo, en `%AppData%\NotyStream\`:
 
 | Archivo | Contenido |
 |---|---|

@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Text.RegularExpressions;
 
-namespace TwitchNotifier.Services;
+namespace NotyStream.Services;
 
 /// <summary>
 /// Descarga la foto de perfil de los streamers una sola vez y la guarda en una caché local

@@ -1,6 +1,6 @@
-using System.Reflection;
+﻿using System.Reflection;
 
-namespace TwitchNotifier.Services;
+namespace NotyStream.Services;
 
 public static class AppInfo
 {

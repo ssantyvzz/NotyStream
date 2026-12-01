@@ -1,8 +1,8 @@
-using System.Diagnostics;
-using TwitchNotifier.Models;
-using TwitchNotifier.Services;
+﻿using System.Diagnostics;
+using NotyStream.Models;
+using NotyStream.Services;
 
-namespace TwitchNotifier;
+namespace NotyStream;
 
 public class TrayApplicationContext : ApplicationContext
 {
@@ -61,7 +61,7 @@ public class TrayApplicationContext : ApplicationContext
                 $"Edita el archivo de configuración:\n{_storage.Folder}\\settings.json\n\n" +
                 "Pon tu Client ID (y tu Client Secret si tu aplicación de Twitch es Confidential) " +
                 "y vuelve a abrir la app.",
-                "Twitch Notifier");
+                "NotyStream");
 
             Process.Start(new ProcessStartInfo(_storage.Folder) { UseShellExecute = true });
             Environment.Exit(0);
@@ -83,7 +83,7 @@ public class TrayApplicationContext : ApplicationContext
         _notifier = new NotificationService();
         _notifier.ConfigureSound(_settings.SoundEnabled, _settings.CustomSoundPath);
 
-        // Avatares: se descargan una vez a %AppData%\TwitchNotifier\cache\avatars
+        // Avatares: se descargan una vez a %AppData%\NotyStream\cache\avatars
         _avatars = new AvatarService(
             Path.Combine(_storage.Folder, "cache", "avatars"),
             logins => _user.GetProfileImageUrlsAsync(logins));
@@ -150,7 +150,7 @@ public class TrayApplicationContext : ApplicationContext
         _tray = new NotifyIcon
         {
             Icon = GetAppIcon(),
-            Text = "Twitch Notifier",
+            Text = "NotyStream",
             Visible = true,
             ContextMenuStrip = _menu
         };
@@ -220,7 +220,7 @@ public class TrayApplicationContext : ApplicationContext
         int n = snap?.Streams.Count ?? 0;
 
         _liveItem.Text = n > 0 ? $"En directo ahora ({n})" : "En directo ahora";
-        _tray.Text = n > 0 ? $"Twitch Notifier · {n} en directo" : "Twitch Notifier";
+        _tray.Text = n > 0 ? $"NotyStream · {n} en directo" : "NotyStream";
 
         if (_liveForm != null && !_liveForm.IsDisposed)
             _liveForm.UpdateSnapshot(snap);
@@ -345,7 +345,7 @@ public class TrayApplicationContext : ApplicationContext
         catch (Exception ex)
         {
             LogService.Error("Error en la ventana de configuración", ex);
-            MessageBox.Show(ex.Message, "Twitch Notifier");
+            MessageBox.Show(ex.Message, "NotyStream");
         }
         finally
         {
@@ -372,7 +372,7 @@ public class TrayApplicationContext : ApplicationContext
         catch (Exception ex)
         {
             LogService.Error("No se pudo cambiar el inicio con Windows", ex);
-            MessageBox.Show("No se pudo cambiar el inicio con Windows: " + ex.Message, "Twitch Notifier");
+            MessageBox.Show("No se pudo cambiar el inicio con Windows: " + ex.Message, "NotyStream");
         }
 
         // Pausa y actualizaciones
@@ -418,7 +418,7 @@ public class TrayApplicationContext : ApplicationContext
             catch (Exception ex)
             {
                 LogService.Error("No se pudo copiar el sonido elegido", ex);
-                MessageBox.Show("No se pudo guardar el sonido elegido: " + ex.Message, "Twitch Notifier");
+                MessageBox.Show("No se pudo guardar el sonido elegido: " + ex.Message, "NotyStream");
             }
         }
 
@@ -448,7 +448,7 @@ public class TrayApplicationContext : ApplicationContext
                     (_sessionExpired ? "Tu sesión de Twitch expiró.\n\n" : "") +
                     "Se abrirá Twitch en tu navegador para que inicies sesión y autorices la app.\n" +
                     "Solo pide permiso para leer los canales que sigues.",
-                    "Twitch Notifier");
+                    "NotyStream");
                 await _user.LoginAsync();
                 LogService.Info("Sesión iniciada.");
 
@@ -467,7 +467,7 @@ public class TrayApplicationContext : ApplicationContext
         {
             LogService.Error("Fallo de inicio de sesión", ex);
             _statusItem.Text = $"Sin sesión: {Truncate(ex.Message, 35)}";
-            MessageBox.Show(ex.Message, "Twitch Notifier");
+            MessageBox.Show(ex.Message, "NotyStream");
         }
     }
 

@@ -1,4 +1,4 @@
-﻿namespace TwitchNotifier.Services;
+﻿namespace NotyStream.Services;
 
 public static class LogService
 {
@@ -7,7 +7,7 @@ public static class LogService
 
     private static readonly string Folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "TwitchNotifier");
+        "NotyStream");
 
     public static string FilePath => Path.Combine(Folder, "log.txt");
 

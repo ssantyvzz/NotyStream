@@ -2,10 +2,10 @@
 using System.Drawing.Drawing2D;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
-using TwitchNotifier.Models;
-using TwitchNotifier.Services;
+using NotyStream.Models;
+using NotyStream.Services;
 
-namespace TwitchNotifier;
+namespace NotyStream;
 
 /// <summary>
 /// Lista de los canales que sigues y están en directo. Un clic en una fila abre el canal.

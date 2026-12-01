@@ -1,4 +1,4 @@
-﻿namespace TwitchNotifier.Models;
+﻿namespace NotyStream.Models;
 
 /// <summary>
 /// Foto de los directos de tus seguidos en la última consulta exitosa.

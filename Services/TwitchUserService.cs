@@ -3,9 +3,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
-using TwitchNotifier.Models;
+using NotyStream.Models;
 
-namespace TwitchNotifier.Services;
+namespace NotyStream.Services;
 
 /// <summary>La sesión de Twitch ya no es válida y hay que iniciar sesión de nuevo.</summary>
 public class SessionExpiredException : Exception

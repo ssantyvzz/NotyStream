@@ -1,11 +1,11 @@
 ﻿using Microsoft.Win32;
 
-namespace TwitchNotifier.Services;
+namespace NotyStream.Services;
 
 public static class StartupService
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string AppName = "TwitchNotifier";
+    private const string AppName = "NotyStream";
 
     public static bool IsEnabled()
     {

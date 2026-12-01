@@ -1,8 +1,8 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 
-namespace TwitchNotifier.Services;
+namespace NotyStream.Services;
 
 public record UpdateInfo(string Version, string Url);
 
@@ -19,7 +19,7 @@ public class UpdateChecker
 
     public UpdateChecker()
     {
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("TwitchNotifier"); // GitHub lo exige
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("NotyStream"); // GitHub lo exige
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
 

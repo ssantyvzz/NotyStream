@@ -1,9 +1,9 @@
-using CommunityToolkit.WinUI.Notifications;
+﻿using CommunityToolkit.WinUI.Notifications;
 using System.Diagnostics;
 using System.Media;
-using TwitchNotifier.Models;
+using NotyStream.Models;
 
-namespace TwitchNotifier.Services;
+namespace NotyStream.Services;
 
 public class NotificationService
 {
@@ -122,7 +122,7 @@ public class NotificationService
     {
         new ToastContentBuilder()
             .AddArgument("url", info.Url)
-            .AddText("⬆ Nueva versión de Twitch Notifier")
+            .AddText("⬆ Nueva versión de NotyStream")
             .AddText($"La versión {info.Version} ya está disponible. Haz clic para ver las novedades y descargarla.")
             .Show();
     }

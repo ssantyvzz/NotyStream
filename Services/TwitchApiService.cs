@@ -1,9 +1,9 @@
 ﻿using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using System.Net.Http.Headers;
-using TwitchNotifier.Models;
+using NotyStream.Models;
 
-namespace TwitchNotifier.Services;
+namespace NotyStream.Services;
 
 public class TwitchApiService
 {

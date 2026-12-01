@@ -1,12 +1,12 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Media;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using TwitchNotifier.Models;
-using TwitchNotifier.Services;
+using NotyStream.Models;
+using NotyStream.Services;
 
-namespace TwitchNotifier;
+namespace NotyStream;
 
 /// <summary>Acciones que la ventana le pide a la aplicación.</summary>
 public record SettingsActions(
@@ -123,7 +123,7 @@ public class SettingsForm : Form
     // =====================================================================
     private void BuildUi()
     {
-        Text = "Twitch Notifier · Configuración";
+        Text = "NotyStream · Configuración";
         AutoScaleMode = AutoScaleMode.Dpi;
         Width = 540;
         Height = 620;
@@ -454,7 +454,7 @@ public class SettingsForm : Form
         {
             MessageBox.Show(this,
                 "No se pudo leer ese archivo. Debe ser un WAV sin comprimir (PCM).",
-                "Twitch Notifier");
+                "NotyStream");
             return;
         }
 
@@ -507,7 +507,7 @@ public class SettingsForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "No se pudo enviar el aviso de prueba: " + ex.Message, "Twitch Notifier");
+            MessageBox.Show(this, "No se pudo enviar el aviso de prueba: " + ex.Message, "NotyStream");
         }
         finally
         {
@@ -559,7 +559,7 @@ public class SettingsForm : Form
     {
         var answer = MessageBox.Show(this,
             "¿Cerrar sesión?\nDejarás de recibir avisos hasta que vuelvas a iniciar sesión.",
-            "Twitch Notifier", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            "NotyStream", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (answer != DialogResult.Yes) return;
 
         _logoutBtn.Enabled = false;
@@ -584,7 +584,7 @@ public class SettingsForm : Form
         var tab = new TabPage("Acerca de");
         var p = NewPanel();
 
-        p.Controls.Add(Lbl("Twitch Notifier", bold: true));
+        p.Controls.Add(Lbl("NotyStream", bold: true));
         p.Controls.Add(Lbl($"Versión: {AppInfo.VersionText}"));
         p.Controls.Add(Lbl($"Runtime: {RuntimeInformation.FrameworkDescription}"));
         p.Controls.Add(Hint("Proyecto personal, no afiliado a Twitch."));
@@ -605,7 +605,7 @@ public class SettingsForm : Form
         btnLog.Click += (s, e) =>
         {
             if (File.Exists(_logPath)) OpenPath(_logPath);
-            else MessageBox.Show(this, "Todavía no hay registro.", "Twitch Notifier");
+            else MessageBox.Show(this, "Todavía no hay registro.", "NotyStream");
         };
         p.Controls.Add(HRow(btnFolder, btnLog));
 
@@ -643,7 +643,7 @@ public class SettingsForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Twitch Notifier");
+            MessageBox.Show(this, ex.Message, "NotyStream");
         }
     }
 

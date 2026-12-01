@@ -1,6 +1,6 @@
-using TwitchNotifier.Services;
+ï»¿using NotyStream.Services;
 
-namespace TwitchNotifier;
+namespace NotyStream;
 
 static class Program
 {
@@ -9,37 +9,39 @@ static class Program
     {
         try
         {
-            using var mutex = new Mutex(true, @"Local\TwitchNotifier_SingleInstance", out bool isFirstInstance);
+            using var mutex = new Mutex(true, @"Local\NotyStream_SingleInstance", out bool isFirstInstance);
 
             if (!isFirstInstance)
             {
                 MessageBox.Show(
-                    "Twitch Notifier ya se está ejecutando.\nBusca su ícono en la bandeja del sistema (flecha ^).",
-                    "Twitch Notifier");
+                    "NotyStream ya se estï¿½ ejecutando.\nBusca su ï¿½cono en la bandeja del sistema (flecha ^).",
+                    "NotyStream");
                 return;
             }
+
+            if (!LegacyMigration.Run()) return;
 
             ApplicationConfiguration.Initialize();
 
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (s, e) =>
-                LogService.Error("Excepción en el hilo de la interfaz", e.Exception);
+                LogService.Error("Excepciï¿½n en el hilo de la interfaz", e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
-                LogService.Error("Excepción no controlada", (Exception)e.ExceptionObject);
+                LogService.Error("Excepciï¿½n no controlada", (Exception)e.ExceptionObject);
             TaskScheduler.UnobservedTaskException += (s, e) =>
             {
                 LogService.Error("Tarea con error sin observar", e.Exception);
                 e.SetObserved();
             };
 
-            LogService.Info("Aplicación iniciada.");
+            LogService.Info("Aplicaciï¿½n iniciada.");
             Application.Run(new TrayApplicationContext());
-            LogService.Info("Aplicación cerrada.");
+            LogService.Info("Aplicaciï¿½n cerrada.");
         }
         catch (Exception ex)
         {
             LogService.Error("Fallo al iniciar", ex);
-            MessageBox.Show(ex.ToString(), "Twitch Notifier - Error al iniciar");
+            MessageBox.Show(ex.ToString(), "NotyStream - Error al iniciar");
         }
     }
 }

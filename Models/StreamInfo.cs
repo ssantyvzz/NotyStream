@@ -1,6 +1,6 @@
 ﻿using System.Text.Json.Serialization;
 
-namespace TwitchNotifier.Models;
+namespace NotyStream.Models;
 
 public class StreamInfo
 {

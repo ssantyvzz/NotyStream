@@ -1,4 +1,4 @@
-﻿namespace TwitchNotifier.Models;
+﻿namespace NotyStream.Models;
 
 public class UserToken
 {

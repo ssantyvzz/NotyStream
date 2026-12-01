@@ -1,6 +1,6 @@
-using TwitchNotifier.Models;
+﻿using NotyStream.Models;
 
-namespace TwitchNotifier.Services;
+namespace NotyStream.Services;
 
 public class StreamMonitor
 {
