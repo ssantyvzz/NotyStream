@@ -57,7 +57,7 @@ public class SettingsForm : Form
 
     // ----- Sonido -----
     private readonly CheckBox _soundOn = new() { Text = "Sonido activado", AutoSize = true };
-    private readonly ListBox _soundList = new() { Width = 360, Height = 120, IntegralHeight = false };
+    private readonly ListBox _soundList = new() { Width = 360, Height = 220, IntegralHeight = false };
     private readonly string _currentCustomPath;
     private string? _pendingSource;       // archivo elegido en esta sesión (se copia al guardar)
     private int _lastSoundIndex;

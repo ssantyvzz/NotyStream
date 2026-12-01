@@ -23,6 +23,14 @@ public static class SoundCatalog
         new SoundOption("chime", "Campanilla"),
         new SoundOption("ping", "Ping"),
         new SoundOption("rise", "Ascenso"),
+        new SoundOption("back", "Atrás"),
+        new SoundOption("digital", "Digital"),
+        new SoundOption("elevator", "Ascensor"),
+        new SoundOption("magic", "Magia"),
+        new SoundOption("option", "Opción"),
+        new SoundOption("positive", "Positivo"),
+        new SoundOption("remove", "Quitar"),
+        new SoundOption("start", "Inicio"),
     };
 
     /// <summary>Todas las opciones, en el orden en que se muestran.</summary>
