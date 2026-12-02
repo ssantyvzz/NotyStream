@@ -91,3 +91,4 @@ El ejecutable queda en la carpeta `publish`.
 ## Licencia
 
 Distribuido bajo la licencia MIT. Consulta el archivo `LICENSE`.
+El código y los sonidos incluidos se distribuyen bajo la licencia MIT. Consulta `LICENSE` y `Resources/Sounds/CREDITS.md`.
