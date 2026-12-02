@@ -369,3 +369,13 @@ notified.json
 notification.wav
 
 *.ps1
+
+# Sonidos de Mixkit: su licencia no permite redistribuir los archivos (ver Resources/Sounds/CREDITS.md)
+Resources/Sounds/back.wav
+Resources/Sounds/digital.wav
+Resources/Sounds/elevator.wav
+Resources/Sounds/magic.wav
+Resources/Sounds/option.wav
+Resources/Sounds/positive.wav
+Resources/Sounds/remove.wav
+Resources/Sounds/start.wav
