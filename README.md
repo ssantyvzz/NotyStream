@@ -4,6 +4,13 @@ App ligera para Windows que vive en la bandeja del sistema y te avisa con notifi
 
 > Proyecto personal. No está afiliado ni respaldado por Twitch. «Twitch» es una marca registrada de Twitch Interactive, Inc.
 
+## Descarga
+
+| Paquete | Cuándo elegirlo |
+|---|---|
+| `NotyStream-X.Y.Z-win-x64.zip` | Ligero. Requiere el [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download). |
+| `NotyStream-X.Y.Z-win-x64-standalone.zip` | Autónomo: incluye .NET, no hay que instalar nada. Pesa bastante más. |
+
 ## Características
 
 - Notificaciones nativas de Windows al empezar un directo, con el avatar del streamer; al hacer clic se abre el canal.
@@ -27,7 +34,7 @@ App ligera para Windows que vive en la bandeja del sistema y te avisa con notifi
 ## Requisitos
 
 - Windows 10 versión 2004 (build 19041) o superior, o Windows 11.
-- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download) (x64).
+- SOLO PAQUETE LIGERO [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download) (x64).
 
 ## Instalación y primer uso
 
