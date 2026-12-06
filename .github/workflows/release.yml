@@ -1,0 +1,117 @@
+# EN: Publishes a release when a version tag (vX.Y.Z) is pushed: builds the light and standalone
+#     packages, computes their SHA-256, attests the build provenance and creates the GitHub release.
+# ES: Publica una release al subir una etiqueta de versión (vX.Y.Z): compila los paquetes ligero y
+#     autónomo, calcula su SHA-256, certifica la procedencia de la compilación y crea la release.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write        # EN: create the release / ES: crear la release
+      id-token: write        # EN: sign the provenance / ES: firmar la procedencia
+      attestations: write    # EN: store the provenance / ES: guardar la procedencia
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - name: Check translations and comments
+        run: python .github/scripts/check_i18n.py
+
+      - name: Check that the tag matches the project version
+        shell: pwsh
+        run: |
+          $project = Get-ChildItem -Filter *.csproj | Select-Object -First 1
+          [xml]$xml = Get-Content -LiteralPath $project.FullName
+          $version = $xml.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          if ($tag -ne $version) {
+            throw "The tag '${{ github.ref_name }}' does not match <Version> $version in $($project.Name)."
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build the packages
+        shell: pwsh
+        run: |
+          $project = Get-ChildItem -Filter *.csproj | Select-Object -First 1
+          $name = $project.BaseName
+          $out = Join-Path $PWD 'publish'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+          # EN: Builds one package, zips it and records its SHA-256.
+          # ES: Compila un paquete, lo comprime y anota su SHA-256.
+          function Publish-Package([string]$Suffix, [string]$SelfContained, [string[]]$ExtraArgs) {
+            $folder = Join-Path $out "$name-$env:VERSION-$Suffix"
+            $zip = Join-Path $out "$name-$env:VERSION-$Suffix.zip"
+
+            dotnet publish $project.FullName -c Release -r win-x64 --self-contained $SelfContained `
+              -p:PublishSingleFile=true -p:DebugType=none @ExtraArgs -o $folder
+            if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($Suffix)" }
+
+            Compress-Archive -Path (Join-Path $folder '*') -DestinationPath $zip -Force
+            $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower()
+            Add-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Value "$hash  $(Split-Path $zip -Leaf)"
+          }
+
+          # EN: Light package: needs the .NET Desktop Runtime. / ES: Paquete ligero: necesita el .NET Desktop Runtime.
+          Publish-Package 'win-x64' 'false' @()
+
+          # EN: Standalone package: includes the runtime. / ES: Paquete autónomo: incluye el runtime.
+          Publish-Package 'win-x64-standalone' 'true' @(
+            '-p:IncludeNativeLibrariesForSelfExtract=true',
+            '-p:EnableCompressionInSingleFile=true')
+
+          Get-ChildItem $out -Filter *.zip | Format-Table Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
+
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: publish/*.zip
+
+      - name: Keep the packages as workflow artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            publish/*.zip
+            publish/SHA256SUMS.txt
+
+      - name: Create the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sums = (Get-Content -LiteralPath publish/SHA256SUMS.txt -Raw).Trim()
+          $notes = (Get-Content -LiteralPath .github/release-notes.md -Raw).
+            Replace('{{VERSION}}', $env:VERSION).
+            Replace('{{REPO}}', $env:GITHUB_REPOSITORY).
+            Replace('{{SHA256SUMS}}', $sums)
+          Set-Content -LiteralPath release-notes.md -Value $notes -Encoding utf8
+
+          $files = Get-ChildItem -Path publish -File |
+            Where-Object { $_.Extension -eq '.zip' -or $_.Name -eq 'SHA256SUMS.txt' } |
+            ForEach-Object { $_.FullName }
+
+          $flags = @()
+          if ($env:VERSION -match '-') { $flags += '--prerelease' }   # EN: 2.3.0-rc.1 / ES: 2.3.0-rc.1
+
+          gh release create "${{ github.ref_name }}" @files `
+            --title "NotyStream $env:VERSION" `
+            --notes-file release-notes.md `
+            --generate-notes `
+            @flags

@@ -1,0 +1,31 @@
+# EN: Builds the app and runs the repository checks on every push to main and on every pull request.
+# ES: Compila la app y ejecuta las comprobaciones del repositorio en cada push a main y en cada pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - name: Check translations and comments
+        run: python .github/scripts/check_i18n.py
+
+      - name: Build
+        run: dotnet build -c Release --nologo

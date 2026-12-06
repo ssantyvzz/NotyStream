@@ -1,0 +1,17 @@
+# EN: Keeps GitHub Actions and NuGet packages up to date (weekly pull requests).
+# ES: Mantiene al día las acciones de GitHub y los paquetes NuGet (pull requests semanales).
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "build(deps)"
+
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "build(deps)"

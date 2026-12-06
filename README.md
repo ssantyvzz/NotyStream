@@ -1,101 +1,116 @@
-﻿# NotyStream
+# NotyStream
 
-App ligera para Windows que vive en la bandeja del sistema y te avisa con notificaciones nativas cuando los canales que sigues en Twitch inician directo. También te muestra quién está en directo ahora mismo. No necesita tener el navegador abierto.
+Lightweight Windows tray app that notifies you when the Twitch channels you follow go live. It also shows who is live right now. No browser needs to stay open.
 
-> Proyecto personal. No está afiliado ni respaldado por Twitch. «Twitch» es una marca registrada de Twitch Interactive, Inc.
+> Personal project. Not affiliated with or endorsed by Twitch. “Twitch” is a trademark of Twitch Interactive, Inc.
 
-## Descarga
+[Español](README.es.md)
 
-| Paquete | Cuándo elegirlo |
+## Features
+
+- Native Windows notifications when a stream starts, with the streamer's avatar; click one to open the channel.
+- **Live list:** who is live now, with category, title, viewers and how long they have been live. One click on a row opens the stream.
+- Uses the list of channels you follow on your account automatically.
+- **Settings window:**
+  - **General:** check interval, start with Windows, language and temporary pause.
+  - **Channels:** searchable list to choose which channels can notify you.
+  - **Sound:** eleven bundled sounds, the Windows sound or your own `.wav` file.
+  - **Account:** see the connected account and sign out.
+  - **About:** version, update checks and shortcuts to the data folder and the log.
+- **English and Spanish** interface; follows the Windows language or you can choose.
+- Temporary pause; on resume it can notify you about streams that started meanwhile (optional).
+- Test notification to check the sound and the avatar.
+- If your Twitch session expires, a notification lets you sign in again with one click.
+- Update check on GitHub, once a day and optional. The app never updates itself: it takes you to the release page.
+- One notification per stream, also after restarting the app.
+- On the first run it does not notify about streams that were already live.
+- The token and the Client Secret are stored encrypted (Windows DPAPI).
+- Error log in a text file.
+
+## Download
+
+Get the `.zip` from the **Releases** page:
+
+| Package | When to choose it |
 |---|---|
-| `NotyStream-X.Y.Z-win-x64.zip` | Ligero. Requiere el [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download). |
-| `NotyStream-X.Y.Z-win-x64-standalone.zip` | Autónomo: incluye .NET, no hay que instalar nada. Pesa bastante más. |
+| `NotyStream-X.Y.Z-win-x64.zip` | Lightweight. Requires the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download). |
+| `NotyStream-X.Y.Z-win-x64-standalone.zip` | Standalone: includes .NET, nothing to install. Much larger. |
 
-## Características
+Each release lists the SHA-256 of both files. The packages are built by GitHub Actions from the release tag, and you can check their build provenance with the [GitHub CLI](https://cli.github.com/):
 
-- Notificaciones nativas de Windows al empezar un directo, con el avatar del streamer; al hacer clic se abre el canal.
-- **Lista de canales en directo:** quién está en vivo ahora, con categoría, título, espectadores y tiempo en directo. Un clic en una fila abre el streaming.
-- Usa automáticamente la lista de canales que sigues en tu cuenta.
-- Pausa temporal de avisos; al reanudar te avisa de los directos que empezaron mientras tanto (opcional).
-- Botón de aviso de prueba para comprobar el sonido y el avatar.
-- Si la sesión de Twitch caduca, te avisa con una notificación y un clic para volver a iniciar sesión.
-- Búsqueda de actualizaciones en GitHub, una vez al día y desactivable. La app nunca se actualiza sola: te lleva a la página de la release.
-- Ventana de configuración con:
-  - **Canales:** lista con buscador para elegir de cuáles recibir avisos.
-  - **General:** intervalo de consulta, inicio con Windows y pausa temporal de avisos.
-  - **Sonido:** Elige entre sondios incluidos, un sonido propio (`.wav`) o el de Windows.
-  - **Cuenta:** ver con qué cuenta estás conectado y cerrar sesión.
-  - **Acerca de:** versión y accesos a la carpeta de datos y al registro.
-- Un solo aviso por directo, también después de reiniciar la app.
-- Al iniciar por primera vez no te avisa de los directos que ya estaban en curso.
-- El token y el Client Secret se guardan cifrados (DPAPI de Windows).
-- Registro de errores en un archivo de texto.
+```powershell
+gh attestation verify .\NotyStream-X.Y.Z-win-x64.zip --repo ssantyvzz/NotyStream
+```
 
-## Requisitos
+## Requirements
 
-- Windows 10 versión 2004 (build 19041) o superior, o Windows 11.
-- SOLO PAQUETE LIGERO [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download) (x64).
+- Windows 10 version 2004 (build 19041) or later, or Windows 11.
+- The [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download) (x64) — only for the lightweight package.
 
-## Instalación y primer uso
+## Installation and first use
 
-No necesitas registrar nada en Twitch: solo iniciar sesión.
+You do not need to register anything on Twitch: just sign in.
 
-1. Descarga el `.zip` desde la sección **Releases**. Antes de extraerlo, haz clic derecho sobre el archivo → **Propiedades** → **Desbloquear**. Extráelo en una carpeta fija, por ejemplo `C:\Apps\NotyStream`.
-2. Ejecuta `NotyStream.exe`. Si Windows muestra un aviso de SmartScreen, es porque la app aún no está firmada digitalmente: elige **Más información → Ejecutar de todas formas**.
-3. Se abrirá Twitch en el navegador: inicia sesión y autoriza la app. Solo pide permiso de **lectura de los canales que sigues** (`user:read:follows`).
-4. Listo: aparecerá un ícono en la bandeja del sistema (en Windows 11, quizá dentro de la flecha **^**).
+1. Download the `.zip`. Before extracting it, right-click the file → **Properties** → **Unblock**. Extract it to a fixed folder, for example `C:\Apps\NotyStream`.
+2. Run `NotyStream.exe`. If Windows shows a SmartScreen warning it is because the app is not code-signed yet: choose **More info → Run anyway**.
+3. Twitch opens in your browser: sign in and authorize the app. It only asks for permission to **read the channels you follow** (`user:read:follows`).
+4. Done: an icon appears in the system tray (on Windows 11 it may be inside the **^** arrow).
 
-Si la sesión caduca (por ejemplo, tras un mes con el equipo apagado), la app te avisa con una notificación y basta un clic para volver a iniciar sesión.
+If the session expires (for example after a month with the computer off) the app tells you with a notification, and one click signs you in again.
 
-### Avanzado: usar tu propia aplicación de Twitch
+### Advanced: use your own Twitch application
 
-Si prefieres no usar la aplicación incluida, registra la tuya en la [consola de desarrolladores de Twitch](https://dev.twitch.tv/console) (**OAuth Redirect URL:** `http://localhost`, **Category:** Application Integration) y escribe su `ClientId` en `%AppData%\NotyStream\settings.json`. Si tu aplicación es de tipo *Confidential*, añade también su `ClientSecret`; con *Public* no hace falta.
+If you prefer not to use the bundled application, register your own in the [Twitch developer console](https://dev.twitch.tv/console) (**OAuth Redirect URL:** `http://localhost`, **Category:** Application Integration) and write its `ClientId` in `%AppData%\NotyStream\settings.json`. If your application is *Confidential*, add its `ClientSecret` too; with *Public* it is not needed.
 
+## Usage
 
-## Uso
+- **Left click** on the icon: list of live channels.
+- **Right click:** menu with **Live now**, **Settings**, **Pause notifications**, **Sign in with Twitch** and **Exit**.
+- **Settings → General → Language:** Automatic (Windows language), English or Español.
 
-- **Clic izquierdo** en el ícono: lista de canales en directo.
-- **Clic derecho:** menú con **En directo ahora**, **Configuración**, **Pausar avisos**, **Iniciar sesión con Twitch** y **Salir**.
+## Data and privacy
 
-## Datos y privacidad
+Everything is stored only on your computer, in `%AppData%\NotyStream\`:
 
-Todo se guarda solo en tu equipo, en `%AppData%\NotyStream\`:
-
-| Archivo | Contenido |
+| File | Content |
 |---|---|
-| `settings.json` | Client ID, Client Secret (cifrado), intervalo, sonido y canales silenciados |
-| `user_token.dat` | Token de tu sesión de Twitch (cifrado) |
-| `notified.json` | Directos ya avisados, para no repetirlos |
-| `notification.wav` | Tu sonido personalizado, si elegiste uno |
-| `cache\avatars\` | Fotos de perfil reducidas de los streamers en directo (se renuevan cada 7 días) |
-| `log.txt` | Registro de eventos y errores (no incluye tokens) |
+| `settings.json` | Settings: interval, sound, language, muted channels, own Client ID (secret encrypted) |
+| `user_token.dat` | Your Twitch session token (encrypted) |
+| `notified.json` | Streams already announced, so they are not repeated |
+| `notification.wav` | Your custom sound, if you chose one |
+| `cache\avatars\` | Reduced profile pictures of the streamers (renewed every 7 days) |
+| `log.txt` | Events and errors (never includes tokens) |
 
-La app solo se comunica con Twitch: `id.twitch.tv` y `api.twitch.tv` para iniciar sesión, leer los canales que sigues y consultar cuáles están en vivo, y la red de contenidos de Twitch para descargar las fotos de perfil. Si la búsqueda de actualizaciones está activada, consulta además `api.github.com` una vez al día para ver si hay una versión nueva. El cifrado está ligado a tu usuario de Windows: los archivos cifrados no se pueden leer en otro equipo u otra cuenta. El Client ID incluido en el programa es público: identifica a la aplicación, no a tu cuenta, y no da acceso a nada por sí solo.
+The app only talks to Twitch: `id.twitch.tv` and `api.twitch.tv` to sign in, read the channels you follow and query which are live, and Twitch's content network to download profile pictures. If update checks are enabled it also queries `api.github.com` once a day to see whether a new version exists. Encryption is tied to your Windows user: encrypted files cannot be read on another computer or account. The Client ID bundled in the program is public: it identifies the application, not your account, and grants no access by itself.
 
-## Problemas frecuentes
+## Troubleshooting
 
-- **No veo el ícono:** búscalo en la flecha **^** de la bandeja y arrástralo a la barra si quieres verlo siempre.
-- **No llegan avisos:** revisa que Windows no tenga activado *No molestar* o el asistente de concentración, que las notificaciones estén permitidas para la app y que los avisos no estén en pausa. Ten en cuenta que el sonido propio lo reproduce la app, así que puede sonar aunque el aviso visual esté oculto.
-- **Un aviso sale sin avatar:** puede que la foto aún no se hubiera descargado; la lista y los siguientes avisos ya la tendrán.
-- **«La sesión expiró»:** usa **Iniciar sesión con Twitch** en el menú de la bandeja.
-- **Algo falla:** abre **Configuración → Acerca de → Abrir registro (log)**.
-- **«Ya se está ejecutando»:** solo se permite una instancia; busca el ícono en la bandeja.
+- **I cannot see the icon:** look inside the **^** arrow of the tray and drag it to the taskbar to keep it visible.
+- **No notifications arrive:** check that Windows is not in *Do not disturb* or focus mode, that notifications are allowed for the app and that notifications are not paused. A custom sound is played by the app, so it can sound even if the visual notification is hidden.
+- **A notification has no avatar:** the picture may not have been downloaded yet; the list and later notifications will have it.
+- **“Session expired”:** use **Sign in with Twitch** in the tray menu.
+- **Something fails:** open **Settings → About → Open log**.
+- **“Already running”:** only one instance is allowed; look for the icon in the tray.
 
-## Compilar desde el código
+## Building from source
 
-Requiere el [.NET 10 SDK](https://dotnet.microsoft.com/download) y una aplicación de Twitch de tipo **Public** (en la consola de desarrolladores: **OAuth Redirect URL** `http://localhost`, **Client Type** *Public*).
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
-1. En `Services/AppInfo.cs`, pon su Client ID en `DefaultClientId` (un Client ID Public no es secreto) y tu repositorio en `GitHubRepo`. No pongas nunca un Client Secret en el código. Si dejas `DefaultClientId` con el valor de ejemplo, la app pedirá el `ClientId` en `settings.json` al arrancar.
-2. Publica:
-
-```bash
+```powershell
+dotnet build -c Release
 dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o publish
 ```
 
-El ejecutable queda en la carpeta `publish`.
+The Twitch Client ID bundled in `Services/AppInfo.cs` belongs to this project. If you fork it, register your own **Public** application in the Twitch console and put its Client ID in `DefaultClientId` (a Public Client ID is not secret; never put a Client Secret in the code), and your repository in `GitHubRepo`.
 
+## Releases
 
-## Licencia
+Pushing a tag `vX.Y.Z` that matches `<Version>` in `NotyStream.csproj` starts the **Release** workflow: it builds the lightweight and standalone packages, computes their SHA-256, attests the build provenance and creates the GitHub release.
 
-Distribuido bajo la licencia MIT. Consulta el archivo `LICENSE`.
-El código y los sonidos incluidos se distribuyen bajo la licencia MIT. Consulta `LICENSE` y `Resources/Sounds/CREDITS.md`.
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the code style, the bilingual comment standard, how translations work and the commit conventions.
+
+## License
+
+The code and the bundled sounds are distributed under the MIT license. See `LICENSE` and `Resources/Sounds/CREDITS.md`.
