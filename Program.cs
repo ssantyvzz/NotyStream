@@ -1,21 +1,27 @@
-﻿using NotyStream.Services;
+using NotyStream.Services;
 
 namespace NotyStream;
 
-static class Program
+/// <summary>
+/// EN: Entry point: single-instance check, legacy migration, global error logging and the tray context.
+/// ES: Punto de entrada: control de instancia única, migración, registro de errores globales y contexto de bandeja.
+/// </summary>
+internal static class Program
 {
     [STAThread]
-    static void Main()
+    private static void Main()
     {
         try
         {
-            using var mutex = new Mutex(true, @"Local\NotyStream_SingleInstance", out bool isFirstInstance);
+            using var mutex = new Mutex(true, $@"Local\{AppInfo.Name}_SingleInstance", out bool isFirstInstance);
+
+            // EN: Messages shown before the settings are loaded use the Windows language.
+            // ES: Los mensajes anteriores a cargar los ajustes usan el idioma de Windows.
+            Loc.SetLanguage(Loc.Auto);
 
             if (!isFirstInstance)
             {
-                MessageBox.Show(
-                    "NotyStream ya se est� ejecutando.\nBusca su �cono en la bandeja del sistema (flecha ^).",
-                    "NotyStream");
+                MessageBox.Show(Loc.T("app.alreadyRunning", AppInfo.Name), AppInfo.Name);
                 return;
             }
 
@@ -23,25 +29,27 @@ static class Program
 
             ApplicationConfiguration.Initialize();
 
+            // EN: Unexpected errors are logged instead of getting lost.
+            // ES: Los errores inesperados se registran en vez de perderse.
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-            Application.ThreadException += (s, e) =>
-                LogService.Error("Excepci�n en el hilo de la interfaz", e.Exception);
-            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
-                LogService.Error("Excepci�n no controlada", (Exception)e.ExceptionObject);
-            TaskScheduler.UnobservedTaskException += (s, e) =>
+            Application.ThreadException += (_, e) =>
+                LogService.Error("Exception on the UI thread", e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+                LogService.Error("Unhandled exception", (Exception)e.ExceptionObject);
+            TaskScheduler.UnobservedTaskException += (_, e) =>
             {
-                LogService.Error("Tarea con error sin observar", e.Exception);
+                LogService.Error("Unobserved task exception", e.Exception);
                 e.SetObserved();
             };
 
-            LogService.Info("Aplicaci�n iniciada.");
+            LogService.Info("Application started.");
             Application.Run(new TrayApplicationContext());
-            LogService.Info("Aplicaci�n cerrada.");
+            LogService.Info("Application closed.");
         }
         catch (Exception ex)
         {
-            LogService.Error("Fallo al iniciar", ex);
-            MessageBox.Show(ex.ToString(), "NotyStream - Error al iniciar");
+            LogService.Error("Startup failure", ex);
+            MessageBox.Show(ex.ToString(), Loc.T("app.startupError", AppInfo.Name));
         }
     }
 }

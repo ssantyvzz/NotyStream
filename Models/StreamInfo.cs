@@ -1,7 +1,11 @@
-﻿using System.Text.Json.Serialization;
+using System.Text.Json.Serialization;
 
 namespace NotyStream.Models;
 
+/// <summary>
+/// EN: A live stream as returned by the Twitch Helix API (/streams/followed).
+/// ES: Un directo tal como lo devuelve la API Helix de Twitch (/streams/followed).
+/// </summary>
 public class StreamInfo
 {
     [JsonPropertyName("id")]
@@ -25,16 +29,9 @@ public class StreamInfo
     [JsonPropertyName("started_at")]
     public DateTime StartedAt { get; set; }
 
-    // Nuevos: ya vienen en la misma respuesta de Twitch, no cuestan una consulta extra
     [JsonPropertyName("viewer_count")]
     public int ViewerCount { get; set; }
 
     [JsonPropertyName("thumbnail_url")]
     public string ThumbnailUrl { get; set; } = "";
-}
-
-public class StreamsResponse
-{
-    [JsonPropertyName("data")]
-    public List<StreamInfo> Data { get; set; } = new();
 }

@@ -1,4 +1,3 @@
-﻿using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Text.RegularExpressions;
@@ -6,14 +5,18 @@ using System.Text.RegularExpressions;
 namespace NotyStream.Services;
 
 /// <summary>
-/// Descarga la foto de perfil de los streamers una sola vez y la guarda en una caché local
-/// (los toasts de una app de escritorio solo pueden mostrar imágenes de archivos locales).
-/// Nunca lanza excepciones hacia fuera: si algo falla, simplemente no hay avatar.
+/// EN: Downloads streamers' profile pictures once and keeps them in a local cache (toasts of a desktop
+///     app can only show images from local files). It never throws: if anything fails there is simply no avatar.
+/// ES: Descarga la foto de perfil de los streamers una sola vez y la guarda en una caché local
+///     (los toasts de una app de escritorio solo pueden mostrar imágenes de archivos locales).
+///     Nunca lanza excepciones hacia fuera: si algo falla, simplemente no hay avatar.
 /// </summary>
 public class AvatarService
 {
-    private const int SavedSize = 96;              // px; sobra para el toast y la lista
+    private const int SavedSize = 96;                         // EN: px; plenty for the toast and the list / ES: px; sobra para el toast y la lista
     private const long MaxDownloadBytes = 2_000_000;
+    private const int MaxParallelDownloads = 4;
+
     private static readonly TimeSpan RefreshAfter = TimeSpan.FromDays(7);
     private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan DeleteAfter = TimeSpan.FromDays(60);
@@ -27,11 +30,11 @@ public class AvatarService
     private readonly Dictionary<string, TaskCompletionSource<bool>> _pending = new();
     private readonly Dictionary<string, DateTime> _failedUntil = new();
 
-    /// <summary>Se dispara (desde otro hilo) cuando se guardó algún avatar nuevo.</summary>
+    // EN: Raised (from another thread) when at least one new avatar was saved.
+    // ES: Se dispara (desde otro hilo) cuando se guardó algún avatar nuevo.
     public event Action? AvatarsUpdated;
 
-    public AvatarService(string folder,
-        Func<IReadOnlyList<string>, Task<Dictionary<string, string>>> lookupUrls)
+    public AvatarService(string folder, Func<IReadOnlyList<string>, Task<Dictionary<string, string>>> lookupUrls)
     {
         _folder = folder;
         _lookupUrls = lookupUrls;
@@ -40,7 +43,10 @@ public class AvatarService
         _ = Task.Run(Cleanup);
     }
 
-    /// <summary>Ruta del avatar guardado, o null si todavía no hay uno.</summary>
+    /// <summary>
+    /// EN: Path of the saved avatar, or null if there is none yet.
+    /// ES: Ruta del avatar guardado, o null si todavía no hay uno.
+    /// </summary>
     public string? GetCachedPath(string login)
     {
         login = login.ToLowerInvariant();
@@ -51,8 +57,10 @@ public class AvatarService
     }
 
     /// <summary>
-    /// Se asegura de que estos canales tengan avatar guardado y actualizado.
-    /// Si otra llamada ya los está descargando, espera a esa en lugar de repetir el trabajo.
+    /// EN: Makes sure these channels have a fresh saved avatar. If another call is already downloading
+    ///     some of them, it waits for that call instead of repeating the work.
+    /// ES: Se asegura de que estos canales tengan avatar guardado y actualizado. Si otra llamada ya
+    ///     los está descargando, espera a esa en lugar de repetir el trabajo.
     /// </summary>
     public async Task EnsureAsync(IEnumerable<string> logins)
     {
@@ -104,13 +112,11 @@ public class AvatarService
         }
         catch (Exception ex)
         {
-            LogService.Error("Error al preparar los avatares", ex);
+            LogService.Error("Error while preparing avatars", ex);
         }
     }
 
-    // =====================================================================
-    //  Descarga
-    // =====================================================================
+    // ===== Download / Descarga =====
     private async Task DownloadAsync(List<string> logins)
     {
         Dictionary<string, string> urls;
@@ -120,13 +126,13 @@ public class AvatarService
         }
         catch (Exception ex)
         {
-            LogService.Error("No se pudieron consultar las fotos de perfil", ex);
+            LogService.Error("Could not query the profile pictures", ex);
             foreach (var login in logins) MarkFailed(login);
             return;
         }
 
         int saved = 0;
-        using var gate = new SemaphoreSlim(4); // máximo 4 descargas a la vez
+        using var gate = new SemaphoreSlim(MaxParallelDownloads);
 
         var tasks = logins.Select(async login =>
         {
@@ -140,7 +146,7 @@ public class AvatarService
             }
             catch (Exception ex)
             {
-                LogService.Error($"No se pudo guardar el avatar de {login}", ex);
+                LogService.Error($"Could not save the avatar of {login}", ex);
                 MarkFailed(login);
             }
             finally
@@ -154,28 +160,29 @@ public class AvatarService
         if (saved > 0)
         {
             try { AvatarsUpdated?.Invoke(); }
-            catch (Exception ex) { LogService.Error("Error al avisar de avatares nuevos", ex); }
+            catch (Exception ex) { LogService.Error("Error while announcing new avatars", ex); }
         }
     }
 
     private async Task<bool> DownloadOneAsync(string login, string url)
     {
-        // La dirección viene de Twitch, pero solo se acepta https
+        // EN: The address comes from Twitch, but only https is accepted.
+        // ES: La dirección viene de Twitch, pero solo se acepta https.
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             return false;
 
-        using var resp = await _http.GetAsync(uri);
-        if (!resp.IsSuccessStatusCode) return false;
-        if (resp.Content.Headers.ContentLength > MaxDownloadBytes) return false;
+        using var response = await _http.GetAsync(uri);
+        if (!response.IsSuccessStatusCode) return false;
+        if (response.Content.Headers.ContentLength > MaxDownloadBytes) return false;
 
-        var bytes = await resp.Content.ReadAsByteArrayAsync();
+        var bytes = await response.Content.ReadAsByteArrayAsync();
         if (bytes.Length == 0 || bytes.Length > MaxDownloadBytes) return false;
 
-        using var ms = new MemoryStream(bytes);
-        using var source = Image.FromStream(ms);
-        using var bmp = new Bitmap(SavedSize, SavedSize);
+        using var stream = new MemoryStream(bytes);
+        using var source = Image.FromStream(stream);
+        using var bitmap = new Bitmap(SavedSize, SavedSize);
 
-        using (var g = Graphics.FromImage(bmp))
+        using (var g = Graphics.FromImage(bitmap))
         {
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.SmoothingMode = SmoothingMode.HighQuality;
@@ -183,19 +190,18 @@ public class AvatarService
             g.DrawImage(source, 0, 0, SavedSize, SavedSize);
         }
 
-        // Se escribe en un archivo temporal y luego se renombra, para no dejar archivos a medias
+        // EN: Write to a temporary file and rename, so no half-written files are left behind.
+        // ES: Se escribe en un archivo temporal y luego se renombra, para no dejar archivos a medias.
         var path = PathFor(login);
-        var tmp = path + ".tmp";
-        bmp.Save(tmp, ImageFormat.Png);
-        File.Move(tmp, path, overwrite: true);
+        var temp = path + ".tmp";
+        bitmap.Save(temp, ImageFormat.Png);
+        File.Move(temp, path, overwrite: true);
 
         lock (_lock) _failedUntil.Remove(login);
         return true;
     }
 
-    // =====================================================================
-    //  Utilidades
-    // =====================================================================
+    // ===== Helpers / Utilidades =====
     private string PathFor(string login) => Path.Combine(_folder, login + ".png");
 
     private bool IsFresh(string login)
@@ -209,7 +215,10 @@ public class AvatarService
         lock (_lock) _failedUntil[login] = DateTime.UtcNow.Add(RetryAfter);
     }
 
-    /// <summary>Borra avatares de streamers que ya no aparecen hace mucho, y restos de descargas.</summary>
+    /// <summary>
+    /// EN: Deletes avatars of streamers not seen for a long time, and leftovers of interrupted downloads.
+    /// ES: Borra avatares de streamers que ya no aparecen hace mucho, y restos de descargas.
+    /// </summary>
     private void Cleanup()
     {
         try
@@ -228,7 +237,7 @@ public class AvatarService
         }
         catch
         {
-            // La limpieza no es crítica
+            // EN: Cleanup is not critical. / ES: La limpieza no es crítica.
         }
     }
 }

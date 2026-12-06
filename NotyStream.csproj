@@ -1,19 +1,40 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-	<OutputType>WinExe</OutputType>
-	<TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
-	<ApplicationIcon>Resources\app.ico</ApplicationIcon>
-	<Version>2.1.0</Version>
+    <ApplicationIcon>Resources\app.ico</ApplicationIcon>
+
+    <!-- EN: Release version. Tags must match it (vX.Y.Z) / ES: Versión de la release. Las etiquetas deben coincidir (vX.Y.Z) -->
+    <Version>2.2.0</Version>
+
+    <!-- EN: File properties (Explorer > Properties > Details) / ES: Propiedades del archivo (Explorador > Propiedades > Detalles) -->
+    <Product>NotyStream</Product>
+    <Authors>ssantyvzz</Authors>
+    <Company>ssantyvzz</Company>
+    <Copyright>Copyright (c) 2026 ssantyvzz</Copyright>
+    <Description>Lightweight Windows tray app that notifies you when the Twitch channels you follow go live.</Description>
+    <RepositoryUrl>https://github.com/ssantyvzz/NotyStream</RepositoryUrl>
+  </PropertyGroup>
+
+  <!-- EN: Deterministic builds in GitHub Actions / ES: Compilaciones deterministas en GitHub Actions -->
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.WinUI.Notifications" Version="7.1.2" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+  </ItemGroup>
+
+  <!-- EN: Sounds and translations are embedded in the executable (read by SoundCatalog and Loc).
+       ES: Los sonidos y las traducciones se incrustan en el ejecutable (los leen SoundCatalog y Loc). -->
+  <ItemGroup>
     <EmbeddedResource Include="Resources\Sounds\*.wav" LogicalName="Sounds.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Resources\Lang\*.json" LogicalName="Lang.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

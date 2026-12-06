@@ -1,32 +1,29 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using NotyStream.Models;
 
 namespace NotyStream.Services;
 
+/// <summary>
+/// EN: Reads and writes the files in the data folder (settings, notified streams, user token).
+///     Secrets (Client Secret, token) are encrypted with Windows DPAPI for the current user.
+/// ES: Lee y escribe los archivos de la carpeta de datos (ajustes, directos avisados, token de usuario).
+///     Los secretos (Client Secret, token) se cifran con DPAPI de Windows para el usuario actual.
+/// </summary>
 public class StorageService
 {
     private const string SecretPrefix = "dpapi:";
-    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    private readonly string _folder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "NotyStream");
-
-    private string SettingsPath => Path.Combine(_folder, "settings.json");
-    private string NotifiedPath => Path.Combine(_folder, "notified.json");
-    private string TokenPath => Path.Combine(_folder, "user_token.dat");
-    private string OldTokenPath => Path.Combine(_folder, "user_token.json"); // formato anterior
-
-    public string Folder => _folder;
+    public string Folder => AppPaths.DataFolder;
 
     public StorageService()
     {
-        Directory.CreateDirectory(_folder);
+        Directory.CreateDirectory(AppPaths.DataFolder);
     }
 
-    // ---------- Cifrado ----------
+    // ===== Encryption / Cifrado =====
     private static string Protect(string plain) =>
         SecretPrefix + Convert.ToBase64String(
             ProtectedData.Protect(Encoding.UTF8.GetBytes(plain), null, DataProtectionScope.CurrentUser));
@@ -45,64 +42,67 @@ public class StorageService
         }
     }
 
-    // ---------- Configuración ----------
-    public bool SettingsExist() => File.Exists(SettingsPath);
-    public bool NotifiedExists() => File.Exists(NotifiedPath);
+    // ===== Settings / Ajustes =====
+    public bool SettingsExist() => File.Exists(AppPaths.Settings);
+
+    public bool NotifiedExists() => File.Exists(AppPaths.Notified);
 
     public AppSettings LoadSettings()
     {
         try
         {
-            if (!File.Exists(SettingsPath)) return new AppSettings();
+            if (!File.Exists(AppPaths.Settings)) return new AppSettings();
 
-            var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath))
-                    ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.Settings))
+                           ?? new AppSettings();
 
-            if (s.ClientSecret.StartsWith(SecretPrefix))
+            if (settings.ClientSecret.StartsWith(SecretPrefix))
             {
-                var plain = Unprotect(s.ClientSecret[SecretPrefix.Length..]);
+                var plain = Unprotect(settings.ClientSecret[SecretPrefix.Length..]);
                 if (plain == null)
-                    LogService.Error("No se pudo descifrar el Client Secret (¿otro usuario o equipo?). " +
-                                     "Escríbelo de nuevo en settings.json.");
-                s.ClientSecret = plain ?? "";
+                    LogService.Error("The Client Secret could not be decrypted (another user or computer?). " +
+                                     "Write it again in settings.json.");
+                settings.ClientSecret = plain ?? "";
             }
-            else if (!string.IsNullOrWhiteSpace(s.ClientSecret))
+            else if (!string.IsNullOrWhiteSpace(settings.ClientSecret))
             {
-                // Secret en texto plano: se guarda de nuevo, ya cifrado
-                SaveSettings(s);
+                // EN: Plain-text secret: save the file again, now encrypted.
+                // ES: Secret en texto plano: se guarda de nuevo, ya cifrado.
+                SaveSettings(settings);
             }
 
-            return s;
+            return settings;
         }
-        catch
+        catch (Exception ex)
         {
+            LogService.Error("settings.json could not be read; using defaults", ex);
             return new AppSettings();
         }
     }
 
     public void SaveSettings(AppSettings settings)
     {
-        // Trabaja sobre una copia para no alterar el secret que la app usa en memoria
+        // EN: Work on a copy so the secret the app keeps in memory stays in plain form.
+        // ES: Se trabaja sobre una copia para no alterar el secret que la app usa en memoria.
         var copy = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings))!;
-        copy.ClientSecret = string.IsNullOrEmpty(settings.ClientSecret)
-            ? ""
-            : Protect(settings.ClientSecret);
+        copy.ClientSecret = string.IsNullOrEmpty(settings.ClientSecret) ? "" : Protect(settings.ClientSecret);
 
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(copy, JsonOpts));
+        File.WriteAllText(AppPaths.Settings, JsonSerializer.Serialize(copy, JsonOptions));
     }
 
-    // ---------- Directos ya notificados ----------
+    // ===== Announced streams / Directos ya avisados =====
     public Dictionary<string, string> LoadNotified()
     {
         try
         {
-            if (!File.Exists(NotifiedPath)) return new();
-            var json = File.ReadAllText(NotifiedPath);
-            return JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new();
+            if (!File.Exists(AppPaths.Notified)) return new Dictionary<string, string>();
+
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(AppPaths.Notified))
+                   ?? new Dictionary<string, string>();
         }
         catch
         {
-            return new();
+            return new Dictionary<string, string>();
         }
     }
 
@@ -110,35 +110,40 @@ public class StorageService
     {
         try
         {
-            File.WriteAllText(NotifiedPath, JsonSerializer.Serialize(notified, JsonOpts));
+            File.WriteAllText(AppPaths.Notified, JsonSerializer.Serialize(notified, JsonOptions));
         }
-        catch { /* no es crítico: en el peor caso se repite un aviso */ }
+        catch
+        {
+            // EN: Not critical: at worst one notification is repeated.
+            // ES: No es crítico: en el peor caso se repite un aviso.
+        }
     }
 
-    // ---------- Token de usuario (cifrado) ----------
+    // ===== User token (encrypted) / Token de usuario (cifrado) =====
     public UserToken? LoadToken()
     {
         try
         {
-            // Migración desde el formato anterior en texto plano
-            if (File.Exists(OldTokenPath))
+            // EN: Migrate from the early plain-text format.
+            // ES: Migración desde el formato anterior en texto plano.
+            if (File.Exists(AppPaths.LegacyToken))
             {
-                var old = JsonSerializer.Deserialize<UserToken>(File.ReadAllText(OldTokenPath));
+                var old = JsonSerializer.Deserialize<UserToken>(File.ReadAllText(AppPaths.LegacyToken));
                 if (old != null) SaveToken(old);
-                File.Delete(OldTokenPath);
-                LogService.Info("Token migrado al formato cifrado.");
+                File.Delete(AppPaths.LegacyToken);
+                LogService.Info("Token migrated to the encrypted format.");
                 return old;
             }
 
-            if (!File.Exists(TokenPath)) return null;
+            if (!File.Exists(AppPaths.Token)) return null;
 
-            var bytes = ProtectedData.Unprotect(File.ReadAllBytes(TokenPath), null,
+            var bytes = ProtectedData.Unprotect(File.ReadAllBytes(AppPaths.Token), null,
                 DataProtectionScope.CurrentUser);
             return JsonSerializer.Deserialize<UserToken>(bytes);
         }
         catch (Exception ex)
         {
-            LogService.Error("No se pudo leer el token guardado; hará falta iniciar sesión.", ex);
+            LogService.Error("The saved token could not be read; signing in again is required", ex);
             return null;
         }
     }
@@ -147,13 +152,13 @@ public class StorageService
     {
         if (token == null)
         {
-            if (File.Exists(TokenPath)) File.Delete(TokenPath);
-            if (File.Exists(OldTokenPath)) File.Delete(OldTokenPath);
+            if (File.Exists(AppPaths.Token)) File.Delete(AppPaths.Token);
+            if (File.Exists(AppPaths.LegacyToken)) File.Delete(AppPaths.LegacyToken);
             return;
         }
 
         var json = JsonSerializer.SerializeToUtf8Bytes(token);
         var encrypted = ProtectedData.Protect(json, null, DataProtectionScope.CurrentUser);
-        File.WriteAllBytes(TokenPath, encrypted);
+        File.WriteAllBytes(AppPaths.Token, encrypted);
     }
 }

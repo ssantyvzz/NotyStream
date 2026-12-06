@@ -1,21 +1,23 @@
-﻿namespace NotyStream.Services;
+namespace NotyStream.Services;
 
+/// <summary>
+/// EN: Tiny thread-safe file logger. Messages are always in English so logs are easy to share for support.
+///     It rotates the file at 512 KB and never throws.
+/// ES: Registro en archivo, pequeño y seguro entre hilos. Los mensajes van siempre en inglés para poder
+///     compartir los logs al pedir ayuda. Rota el archivo a los 512 KB y nunca lanza excepciones.
+/// </summary>
 public static class LogService
 {
     private const long MaxBytes = 512 * 1024;
     private static readonly object Lock = new();
 
-    private static readonly string Folder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "NotyStream");
-
-    public static string FilePath => Path.Combine(Folder, "log.txt");
+    public static string FilePath => AppPaths.Log;
 
     public static void Info(string message) => Write("INFO ", message);
+
     public static void Error(string message) => Write("ERROR", message);
 
-    public static void Error(string context, Exception ex) =>
-        Write("ERROR", $"{context}: {ex}");
+    public static void Error(string context, Exception ex) => Write("ERROR", $"{context}: {ex}");
 
     private static void Write(string level, string message)
     {
@@ -23,22 +25,20 @@ public static class LogService
         {
             lock (Lock)
             {
-                Directory.CreateDirectory(Folder);
+                Directory.CreateDirectory(AppPaths.DataFolder);
 
-                var file = new FileInfo(FilePath);
+                var file = new FileInfo(AppPaths.Log);
                 if (file.Exists && file.Length > MaxBytes)
-                {
-                    var old = Path.Combine(Folder, "log.old.txt");
-                    File.Move(FilePath, old, overwrite: true);
-                }
+                    File.Move(AppPaths.Log, AppPaths.OldLog, overwrite: true);
 
-                File.AppendAllText(FilePath,
+                File.AppendAllText(AppPaths.Log,
                     $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}{Environment.NewLine}");
             }
         }
         catch
         {
-            // El log nunca debe romper la app
+            // EN: Logging must never break the app.
+            // ES: El registro nunca debe romper la app.
         }
     }
 }

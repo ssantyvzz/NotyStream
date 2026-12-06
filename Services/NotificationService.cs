@@ -1,10 +1,14 @@
-﻿using CommunityToolkit.WinUI.Notifications;
 using System.Diagnostics;
 using System.Media;
+using CommunityToolkit.WinUI.Notifications;
 using NotyStream.Models;
 
 namespace NotyStream.Services;
 
+/// <summary>
+/// EN: Shows Windows toast notifications and plays the notification sound.
+/// ES: Muestra las notificaciones (toast) de Windows y reproduce el sonido de los avisos.
+/// </summary>
 public class NotificationService
 {
     private readonly object _soundLock = new();
@@ -12,10 +16,12 @@ public class NotificationService
     private Stream? _playerStream;
     private bool _soundEnabled = true;
 
-    /// <summary>Si está asignado, los avisos muestran el avatar del streamer.</summary>
+    // EN: When set, notifications show the streamer's avatar.
+    // ES: Si está asignado, los avisos muestran el avatar del streamer.
     public AvatarService? Avatars { get; set; }
 
-    /// <summary>Se dispara cuando el usuario hace clic en el aviso de sesión caducada.</summary>
+    // EN: Raised when the user clicks the "session expired" notification.
+    // ES: Se dispara cuando el usuario hace clic en el aviso de sesión caducada.
     public event Action? LoginRequested;
 
     public NotificationService()
@@ -24,7 +30,6 @@ public class NotificationService
         {
             var args = ToastArguments.Parse(toastArgs.Argument);
 
-            // Clic en el aviso de sesión caducada
             if (args.TryGetValue("action", out var action) && action == "login")
             {
                 LoginRequested?.Invoke();
@@ -36,10 +41,15 @@ public class NotificationService
         };
     }
 
+    // ===== Sound / Sonido =====
+
     /// <summary>
-    /// Configura el sonido de los avisos. <paramref name="choice"/> es "windows" (lo reproduce el
-    /// propio toast), "custom" (archivo de <paramref name="customPath"/>) o un sonido incluido en la app.
-    /// Devuelve false si el sonido pedido no se pudo cargar; en ese caso no queda ningún sonido propio activo.
+    /// EN: Configures the sound. <paramref name="choice"/> is "windows" (the toast plays it itself),
+    ///     "custom" (file at <paramref name="customPath"/>) or the id of a bundled sound.
+    ///     Returns false if the requested sound could not be loaded; then no own sound stays active.
+    /// ES: Configura el sonido. <paramref name="choice"/> es "windows" (lo reproduce el propio toast),
+    ///     "custom" (archivo de <paramref name="customPath"/>) o el id de un sonido incluido.
+    ///     Devuelve false si el sonido pedido no se pudo cargar; en ese caso no queda ningún sonido propio activo.
     /// </summary>
     public bool ConfigureSound(bool enabled, string choice, string? customPath)
     {
@@ -61,7 +71,7 @@ public class NotificationService
                     if (string.IsNullOrWhiteSpace(customPath) || !File.Exists(customPath)) return false;
 
                     var file = new SoundPlayer(customPath);
-                    file.Load(); // lanza excepción si no es un WAV válido
+                    file.Load(); // EN: throws if it is not a valid WAV / ES: lanza excepción si no es un WAV válido
                     _player = file;
                     return true;
                 }
@@ -72,7 +82,7 @@ public class NotificationService
                 var bundled = new SoundPlayer(stream);
                 bundled.Load();
                 _player = bundled;
-                _playerStream = stream; // debe seguir abierto mientras exista el reproductor
+                _playerStream = stream; // EN: must stay open while the player exists / ES: debe seguir abierto mientras exista el reproductor
                 return true;
             }
             catch
@@ -83,8 +93,21 @@ public class NotificationService
     }
 
     /// <summary>
-    /// Se llama antes de mostrar los avisos: espera (como máximo unos segundos) a que los
-    /// avatares estén descargados, para que salgan en el toast. Si tarda, se muestra sin avatar.
+    /// EN: Plays the selected sound (bundled or custom); call it once per batch of notifications.
+    /// ES: Reproduce el sonido elegido (incluido o propio); se llama una vez por tanda de avisos.
+    /// </summary>
+    public void PlaySelectedSound()
+    {
+        lock (_soundLock) _player?.Play();
+    }
+
+    // ===== Notifications / Avisos =====
+
+    /// <summary>
+    /// EN: Called before showing notifications: waits (a few seconds at most) for the avatars to be
+    ///     downloaded so they appear in the toast. If it takes longer, the toast is shown without one.
+    /// ES: Se llama antes de mostrar los avisos: espera (como máximo unos segundos) a que los avatares
+    ///     estén descargados para que salgan en el toast. Si tarda, se muestra sin avatar.
     /// </summary>
     public async Task PrepareAsync(IEnumerable<StreamInfo> streams)
     {
@@ -98,23 +121,25 @@ public class NotificationService
         }
         catch
         {
-            // Sin avatar no pasa nada
+            // EN: No avatar is not a problem. / ES: Sin avatar no pasa nada.
         }
     }
 
     public void ShowLive(StreamInfo stream)
     {
-        // El toast va en silencio si el sonido está apagado o si lo reproducimos nosotros
+        // EN: The toast stays silent when sound is off or when we play the sound ourselves.
+        // ES: El toast va en silencio si el sonido está apagado o si lo reproducimos nosotros.
         bool silent;
         lock (_soundLock) silent = !_soundEnabled || _player != null;
 
         var builder = new ToastContentBuilder()
-            .AddArgument("url", $"https://www.twitch.tv/{stream.UserLogin}")
-            .AddText($"🔴 {stream.UserName} está en vivo")
+            .AddArgument("url", $"{TwitchUrls.Site}/{stream.UserLogin}")
+            .AddText(Loc.T("toast.live.title", stream.UserName))
             .AddText(stream.Title)
-            .AddText(string.IsNullOrWhiteSpace(stream.GameName) ? "Sin categoría" : stream.GameName);
+            .AddText(string.IsNullOrWhiteSpace(stream.GameName) ? Loc.T("toast.noCategory") : stream.GameName);
 
-        // Avatar circular (debe ser un archivo local: las apps de escritorio no admiten imágenes web)
+        // EN: Round avatar. It must be a local file: desktop apps cannot show web images in toasts.
+        // ES: Avatar circular. Debe ser un archivo local: las apps de escritorio no admiten imágenes web.
         var avatarPath = Avatars?.GetCachedPath(stream.UserLogin);
         if (avatarPath != null)
             builder.AddAppLogoOverride(new Uri(avatarPath), ToastGenericAppLogoCrop.Circle);
@@ -125,49 +150,42 @@ public class NotificationService
         builder.Show();
     }
 
-    /// <summary>Resumen cuando, tras una pausa, hay más directos de los que conviene avisar uno a uno.</summary>
+    /// <summary>
+    /// EN: Summary shown when, after a pause, there are more streams than worth announcing one by one.
+    /// ES: Resumen cuando, tras una pausa, hay más directos de los que conviene avisar uno a uno.
+    /// </summary>
     public void ShowMore(int count)
     {
         new ToastContentBuilder()
             .AddArgument("action", "none")
-            .AddText($"+{count} canales más en directo")
-            .AddText("Haz clic izquierdo en el ícono de la bandeja para ver la lista.")
+            .AddText(Loc.T("toast.more.title", count))
+            .AddText(Loc.T("toast.more.body"))
             .Show();
     }
 
-    /// <summary>Aviso de versión nueva; al hacer clic abre la página de la release.</summary>
+    /// <summary>
+    /// EN: New-version notification; clicking it opens the release page.
+    /// ES: Aviso de versión nueva; al hacer clic abre la página de la release.
+    /// </summary>
     public void ShowUpdate(UpdateInfo info)
     {
         new ToastContentBuilder()
             .AddArgument("url", info.Url)
-            .AddText("⬆ Nueva versión de NotyStream")
-            .AddText($"La versión {info.Version} ya está disponible. Haz clic para ver las novedades y descargarla.")
+            .AddText(Loc.T("toast.update.title", AppInfo.Name))
+            .AddText(Loc.T("toast.update.body", info.Version))
             .Show();
     }
 
-    /// <summary>Aviso de que la sesión de Twitch caducó; al hacer clic se vuelve a iniciar sesión.</summary>
+    /// <summary>
+    /// EN: The Twitch session expired; clicking the notification starts the sign-in again.
+    /// ES: La sesión de Twitch caducó; al hacer clic en el aviso se vuelve a iniciar sesión.
+    /// </summary>
     public void ShowSessionExpired()
     {
         new ToastContentBuilder()
             .AddArgument("action", "login")
-            .AddText("Tu sesión de Twitch expiró")
-            .AddText("Haz clic para iniciar sesión de nuevo y seguir recibiendo avisos.")
+            .AddText(Loc.T("toast.session.title"))
+            .AddText(Loc.T("toast.session.body"))
             .Show();
-    }
-
-    /// <summary>Reproduce el sonido elegido (incluido o propio); se llama una vez por tanda de avisos.</summary>
-    public void PlaySelectedSound()
-    {
-        lock (_soundLock) _player?.Play();
-    }
-
-    /// <summary>Para vistas previas del sonido.</summary>
-    public void PreviewSound()
-    {
-        lock (_soundLock)
-        {
-            if (_player != null) _player.Play();
-            else if (_soundEnabled) SystemSounds.Asterisk.Play();
-        }
     }
 }

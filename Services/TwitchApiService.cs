@@ -1,4 +1,5 @@
-﻿using System.Net.Http.Json;
+﻿/*
+using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using System.Net.Http.Headers;
 using NotyStream.Models;
@@ -78,3 +79,4 @@ public class TwitchApiService
         [property: JsonPropertyName("access_token")] string AccessToken,
         [property: JsonPropertyName("expires_in")] int ExpiresIn);
 }
+*/

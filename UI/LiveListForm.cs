@@ -1,6 +1,6 @@
-﻿using System.ComponentModel;
-using System.Drawing.Drawing2D;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing.Drawing2D;
 using System.Text.RegularExpressions;
 using NotyStream.Models;
 using NotyStream.Services;
@@ -8,27 +8,30 @@ using NotyStream.Services;
 namespace NotyStream;
 
 /// <summary>
-/// Lista de los canales que sigues y están en directo. Un clic en una fila abre el canal.
-/// Es una ventana no modal: puede quedar abierta y se actualiza sola.
+/// EN: Window listing the followed channels that are live right now. One click on a row opens the channel.
+///     It is non-modal: it can stay open and refreshes itself.
+/// ES: Ventana con los canales que sigues y están en directo. Un clic en una fila abre el canal.
+///     No es modal: puede quedar abierta y se actualiza sola.
 /// </summary>
 public class LiveListForm : Form
 {
-    private class LiveRow
+    private sealed class LiveRow
     {
         public Image? Avatar { get; set; }
         public string Login { get; set; } = "";
-        public string Canal { get; set; } = "";
-        public string Categoria { get; set; } = "";
-        public string Titulo { get; set; } = "";
-        public int Espectadores { get; set; }
-        public string Tiempo { get; set; } = "";
-        public bool Silenciado { get; set; }
+        public string Channel { get; set; } = "";
+        public string Category { get; set; } = "";
+        public string Title { get; set; } = "";
+        public int Viewers { get; set; }
+        public string Elapsed { get; set; } = "";
+        public bool Muted { get; set; }
         public DateTime StartedAt { get; set; }
     }
 
-    private static readonly Regex LoginRegex = new("^[A-Za-z0-9_]{1,25}$", RegexOptions.Compiled);
-
     private const int AvatarPx = 40;
+    private const int RowHeight = 48;
+
+    private static readonly Regex LoginRegex = new("^[A-Za-z0-9_]{1,25}$", RegexOptions.Compiled);
 
     private readonly Func<string, bool> _isMuted;
     private readonly Func<string, string?> _getAvatarPath;
@@ -37,7 +40,7 @@ public class LiveListForm : Form
 
     private readonly Label _header = new() { AutoSize = true, Padding = new Padding(0, 6, 0, 6) };
     private readonly ComboBox _sort = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
-    private readonly CheckBox _hideMuted = new() { Text = "Ocultar silenciados", AutoSize = true };
+    private readonly CheckBox _hideMuted = new() { AutoSize = true };
     private readonly DataGridView _grid = new();
     private readonly Label _empty = new()
     {
@@ -48,8 +51,7 @@ public class LiveListForm : Form
     };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 30000 };
 
-    public LiveListForm(LiveSnapshot? snapshot, Func<string, bool> isMuted,
-        Func<string, string?> getAvatarPath)
+    public LiveListForm(LiveSnapshot? snapshot, Func<string, bool> isMuted, Func<string, string?> getAvatarPath)
     {
         _snapshot = snapshot;
         _isMuted = isMuted;
@@ -59,19 +61,20 @@ public class LiveListForm : Form
         Rebuild();
     }
 
-    /// <summary>La aplicación llama a este método cuando hay datos nuevos.</summary>
+    /// <summary>
+    /// EN: The application calls this when there is new data.
+    /// ES: La aplicación llama a este método cuando hay datos nuevos.
+    /// </summary>
     public void UpdateSnapshot(LiveSnapshot? snapshot)
     {
         _snapshot = snapshot;
         Rebuild();
     }
 
-    // =====================================================================
-    //  Interfaz
-    // =====================================================================
+    // ===== UI / Interfaz =====
     private void BuildUi()
     {
-        Text = "En directo ahora";
+        Text = Loc.T("live.title");
         AutoScaleMode = AutoScaleMode.Dpi;
         Width = 780;
         Height = 520;
@@ -80,92 +83,31 @@ public class LiveListForm : Form
 
         try
         {
-            var ico = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
-            if (ico != null) Icon = ico;
+            var icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
+            if (icon != null) Icon = icon;
         }
-        catch { /* se queda con el ícono por defecto */ }
+        catch
+        {
+            // EN: Keep the default icon. / ES: Se queda con el ícono por defecto.
+        }
 
-        // Barra superior: orden y filtro
-        _sort.Items.AddRange(new object[] { "Más espectadores", "Recién empezados", "Nombre (A-Z)" });
+        // EN: Top bar: sort order and filter. / ES: Barra superior: orden y filtro.
+        _sort.Items.AddRange(new object[]
+        {
+            Loc.T("live.sort.viewers"), Loc.T("live.sort.recent"), Loc.T("live.sort.name")
+        });
         _sort.SelectedIndex = 0;
-        _sort.SelectedIndexChanged += (s, e) => Rebuild();
-        _hideMuted.CheckedChanged += (s, e) => Rebuild();
+        _sort.SelectedIndexChanged += (_, _) => Rebuild();
+        _hideMuted.Text = Loc.T("live.hideMuted");
+        _hideMuted.CheckedChanged += (_, _) => Rebuild();
 
         var top = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        top.Controls.Add(new Label { Text = "Ordenar por:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
+        top.Controls.Add(new Label { Text = Loc.T("live.sortBy"), AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
         top.Controls.Add(_sort);
         top.Controls.Add(new Label { AutoSize = true, Width = 12 });
         top.Controls.Add(_hideMuted);
 
-        // Tabla
-        _grid.Dock = DockStyle.Fill;
-        _grid.AutoGenerateColumns = false;
-        _grid.ReadOnly = true;
-        _grid.AllowUserToAddRows = false;
-        _grid.AllowUserToDeleteRows = false;
-        _grid.AllowUserToResizeRows = false;
-        _grid.RowHeadersVisible = false;
-        _grid.MultiSelect = false;
-        _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-        _grid.BackgroundColor = SystemColors.Window;
-        _grid.BorderStyle = BorderStyle.None;
-
-        _grid.RowTemplate.Height = 48;
-        _grid.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
-
-        var avatarCol = new DataGridViewImageColumn
-        {
-            DataPropertyName = nameof(LiveRow.Avatar),
-            HeaderText = "",
-            Width = 56,
-            ImageLayout = DataGridViewImageCellLayout.Zoom,
-            SortMode = DataGridViewColumnSortMode.NotSortable
-        };
-        avatarCol.DefaultCellStyle.NullValue = null; // sin avatar: celda vacía, no la X roja
-        _grid.Columns.Add(avatarCol);
-
-        _grid.Columns.Add(Col(nameof(LiveRow.Canal), "Canal", 170));
-        _grid.Columns.Add(Col(nameof(LiveRow.Categoria), "Categoría", 140));
-        _grid.Columns.Add(new DataGridViewTextBoxColumn
-        {
-            DataPropertyName = nameof(LiveRow.Titulo),
-            HeaderText = "Título",
-            AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-            SortMode = DataGridViewColumnSortMode.NotSortable
-        });
-        var viewers = Col(nameof(LiveRow.Espectadores), "Espectadores", 95);
-        viewers.DefaultCellStyle.Format = "N0";
-        viewers.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-        _grid.Columns.Add(viewers);
-        _grid.Columns.Add(Col(nameof(LiveRow.Tiempo), "En directo", 90));
-
-        // Un clic abre el canal
-        _grid.CellClick += (s, e) =>
-        {
-            if (e.RowIndex >= 0) OpenRow(e.RowIndex);
-        };
-        _grid.KeyDown += (s, e) =>
-        {
-            if (e.KeyCode == Keys.Enter && _grid.CurrentRow != null)
-            {
-                OpenRow(_grid.CurrentRow.Index);
-                e.Handled = true;
-                e.SuppressKeyPress = true;
-            }
-        };
-        _grid.CellMouseEnter += (s, e) =>
-        {
-            if (e.RowIndex >= 0) _grid.Cursor = Cursors.Hand;
-        };
-        _grid.CellMouseLeave += (s, e) => _grid.Cursor = Cursors.Default;
-        _grid.CellFormatting += (s, e) =>
-        {
-            if (e.RowIndex >= 0 && e.RowIndex < _grid.RowCount
-                && _grid.Rows[e.RowIndex].DataBoundItem is LiveRow row && row.Silenciado)
-            {
-                e.CellStyle!.ForeColor = SystemColors.GrayText;
-            }
-        };
+        BuildGrid();
 
         var body = new Panel { Dock = DockStyle.Fill };
         body.Controls.Add(_grid);
@@ -186,22 +128,96 @@ public class LiveListForm : Form
         root.Controls.Add(body, 0, 2);
         Controls.Add(root);
 
-        // Refresca los tiempos y el "actualizado hace..." aunque no lleguen datos nuevos
-        _timer.Tick += (s, e) => Rebuild();
+        // EN: Refresh the elapsed times and the "updated ... ago" text even without new data.
+        // ES: Refresca los tiempos y el «actualizado hace...» aunque no lleguen datos nuevos.
+        _timer.Tick += (_, _) => Rebuild();
         _timer.Start();
-        FormClosed += (s, e) =>
+
+        FormClosed += (_, _) =>
         {
             _timer.Stop();
             _timer.Dispose();
 
-            foreach (var img in _avatarImages.Values) img.Dispose();
+            foreach (var image in _avatarImages.Values) image.Dispose();
             _avatarImages.Clear();
         };
 
-        Shown += (s, e) => Activate();
+        Shown += (_, _) => Activate();
     }
 
-    private static DataGridViewTextBoxColumn Col(string property, string header, int width) => new()
+    private void BuildGrid()
+    {
+        _grid.Dock = DockStyle.Fill;
+        _grid.AutoGenerateColumns = false;
+        _grid.ReadOnly = true;
+        _grid.AllowUserToAddRows = false;
+        _grid.AllowUserToDeleteRows = false;
+        _grid.AllowUserToResizeRows = false;
+        _grid.RowHeadersVisible = false;
+        _grid.MultiSelect = false;
+        _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _grid.BackgroundColor = SystemColors.Window;
+        _grid.BorderStyle = BorderStyle.None;
+        _grid.RowTemplate.Height = RowHeight;
+        _grid.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
+
+        var avatarColumn = new DataGridViewImageColumn
+        {
+            DataPropertyName = nameof(LiveRow.Avatar),
+            HeaderText = "",
+            Width = 56,
+            ImageLayout = DataGridViewImageCellLayout.Zoom,
+            SortMode = DataGridViewColumnSortMode.NotSortable
+        };
+        avatarColumn.DefaultCellStyle.NullValue = null; // EN: no avatar: empty cell, not the red X / ES: sin avatar: celda vacía, no la X roja
+        _grid.Columns.Add(avatarColumn);
+
+        _grid.Columns.Add(TextColumn(nameof(LiveRow.Channel), Loc.T("live.col.channel"), 170));
+        _grid.Columns.Add(TextColumn(nameof(LiveRow.Category), Loc.T("live.col.category"), 140));
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            DataPropertyName = nameof(LiveRow.Title),
+            HeaderText = Loc.T("live.col.title"),
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+            SortMode = DataGridViewColumnSortMode.NotSortable
+        });
+
+        var viewers = TextColumn(nameof(LiveRow.Viewers), Loc.T("live.col.viewers"), 95);
+        viewers.DefaultCellStyle.Format = "N0";
+        viewers.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+        _grid.Columns.Add(viewers);
+        _grid.Columns.Add(TextColumn(nameof(LiveRow.Elapsed), Loc.T("live.col.live"), 90));
+
+        // EN: One click opens the channel. / ES: Un clic abre el canal.
+        _grid.CellClick += (_, e) =>
+        {
+            if (e.RowIndex >= 0) OpenRow(e.RowIndex);
+        };
+        _grid.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter && _grid.CurrentRow != null)
+            {
+                OpenRow(_grid.CurrentRow.Index);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+        };
+        _grid.CellMouseEnter += (_, e) =>
+        {
+            if (e.RowIndex >= 0) _grid.Cursor = Cursors.Hand;
+        };
+        _grid.CellMouseLeave += (_, _) => _grid.Cursor = Cursors.Default;
+        _grid.CellFormatting += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && e.RowIndex < _grid.RowCount
+                && _grid.Rows[e.RowIndex].DataBoundItem is LiveRow { Muted: true })
+            {
+                e.CellStyle!.ForeColor = SystemColors.GrayText;
+            }
+        };
+    }
+
+    private static DataGridViewTextBoxColumn TextColumn(string property, string header, int width) => new()
     {
         DataPropertyName = property,
         HeaderText = header,
@@ -209,97 +225,97 @@ public class LiveListForm : Form
         SortMode = DataGridViewColumnSortMode.NotSortable
     };
 
-    // =====================================================================
-    //  Contenido
-    // =====================================================================
+    // ===== Content / Contenido =====
     private void Rebuild()
     {
         if (IsDisposed) return;
 
-        var snap = _snapshot;
-        if (snap == null)
+        var snapshot = _snapshot;
+        if (snapshot == null)
         {
-            _header.Text = "Todavía no hay datos de Twitch.";
-            ShowEmpty("Aún no se completó la primera consulta.\n" +
-                      "Espera unos segundos o, si no has iniciado sesión, hazlo desde el menú de la bandeja.");
+            _header.Text = Loc.T("live.noData");
+            ShowEmpty(Loc.T("live.noDataHint"));
             return;
         }
 
         var nowUtc = DateTime.UtcNow;
-        var rows = snap.Streams.Select(s =>
+        var rows = snapshot.Streams.Select(s =>
         {
             var elapsed = nowUtc - s.StartedAt.ToUniversalTime();
             if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+            bool muted = _isMuted(s.UserLogin);
 
             return new LiveRow
             {
                 Avatar = GetAvatar(s.UserLogin),
                 Login = s.UserLogin,
-                Canal = _isMuted(s.UserLogin) ? $"{s.UserName} (silenciado)" : s.UserName,
-                Categoria = string.IsNullOrWhiteSpace(s.GameName) ? "Sin categoría" : s.GameName,
-                Titulo = s.Title,
-                Espectadores = s.ViewerCount,
-                Tiempo = FormatDuration(elapsed),
-                Silenciado = _isMuted(s.UserLogin),
+                Channel = muted ? Loc.T("live.mutedSuffix", s.UserName) : s.UserName,
+                Category = string.IsNullOrWhiteSpace(s.GameName) ? Loc.T("toast.noCategory") : s.GameName,
+                Title = s.Title,
+                Viewers = s.ViewerCount,
+                Elapsed = FormatDuration(elapsed),
+                Muted = muted,
                 StartedAt = s.StartedAt
             };
         }).ToList();
 
         int total = rows.Count;
-        int mutedCount = rows.Count(r => r.Silenciado);
+        int mutedCount = rows.Count(r => r.Muted);
 
         if (_hideMuted.Checked)
-            rows = rows.Where(r => !r.Silenciado).ToList();
+            rows = rows.Where(r => !r.Muted).ToList();
 
         rows = _sort.SelectedIndex switch
         {
             1 => rows.OrderByDescending(r => r.StartedAt).ToList(),
-            2 => rows.OrderBy(r => r.Canal, StringComparer.OrdinalIgnoreCase).ToList(),
-            _ => rows.OrderByDescending(r => r.Espectadores).ToList()
+            2 => rows.OrderBy(r => r.Channel, StringComparer.OrdinalIgnoreCase).ToList(),
+            _ => rows.OrderByDescending(r => r.Viewers).ToList()
         };
 
-        _header.Text = $"{total} en directo · actualizado {FormatAgo(snap.UpdatedAt)}"
-                       + (mutedCount > 0 ? $" · {mutedCount} silenciados" : "");
+        _header.Text = Loc.T("live.header", total, FormatAgo(snapshot.UpdatedAt))
+                       + (mutedCount > 0 ? Loc.T("live.headerMuted", mutedCount) : "");
 
         if (rows.Count == 0)
         {
-            ShowEmpty(total == 0
-                ? "Ninguno de los canales que sigues está en directo ahora."
-                : "Todos los canales en directo están silenciados.\nDesmarca «Ocultar silenciados» para verlos.");
+            ShowEmpty(total == 0 ? Loc.T("live.nobody") : Loc.T("live.allMuted"));
             return;
         }
 
         _empty.Visible = false;
         _grid.Visible = true;
 
+        // EN: Keep the scroll position across refreshes. / ES: Conserva la posición del scroll entre refrescos.
         int first = -1;
-        try { first = _grid.FirstDisplayedScrollingRowIndex; } catch { }
+        try { first = _grid.FirstDisplayedScrollingRowIndex; } catch { /* no rows yet / aún sin filas */ }
 
         _grid.DataSource = new BindingList<LiveRow>(rows);
         _grid.ClearSelection();
 
         if (first > 0 && first < _grid.RowCount)
         {
-            try { _grid.FirstDisplayedScrollingRowIndex = first; } catch { }
+            try { _grid.FirstDisplayedScrollingRowIndex = first; } catch { /* not critical / no es crítico */ }
         }
     }
 
-    /// <summary>Carga el avatar guardado (recortado en círculo) y lo recuerda mientras la ventana esté abierta.</summary>
+    /// <summary>
+    /// EN: Loads the saved avatar (cropped to a circle) and remembers it while the window is open.
+    /// ES: Carga el avatar guardado (recortado en círculo) y lo recuerda mientras la ventana esté abierta.
+    /// </summary>
     private Image? GetAvatar(string login)
     {
         var key = login.ToLowerInvariant();
         if (_avatarImages.TryGetValue(key, out var cached)) return cached;
 
         var path = _getAvatarPath(key);
-        if (path == null) return null; // todavía no se descargó; se reintenta en el próximo refresco
+        if (path == null) return null; // EN: not downloaded yet; retried on the next refresh / ES: aún no se descargó; se reintenta en el próximo refresco
 
         try
         {
-            using var fs = File.OpenRead(path);
-            using var source = Image.FromStream(fs);
+            using var stream = File.OpenRead(path);
+            using var source = Image.FromStream(stream);
 
-            var bmp = new Bitmap(AvatarPx, AvatarPx);
-            using (var g = Graphics.FromImage(bmp))
+            var bitmap = new Bitmap(AvatarPx, AvatarPx);
+            using (var g = Graphics.FromImage(bitmap))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -311,8 +327,8 @@ public class LiveListForm : Form
                 g.DrawImage(source, 0, 0, AvatarPx, AvatarPx);
             }
 
-            _avatarImages[key] = bmp;
-            return bmp;
+            _avatarImages[key] = bitmap;
+            return bitmap;
         }
         catch
         {
@@ -328,24 +344,24 @@ public class LiveListForm : Form
         _empty.Visible = true;
     }
 
-    private static string FormatDuration(TimeSpan t)
+    private static string FormatDuration(TimeSpan elapsed)
     {
-        if (t.TotalHours < 1) return $"{Math.Max(1, (int)t.TotalMinutes)} min";
-        return $"{(int)t.TotalHours} h {t.Minutes:D2} min";
+        if (elapsed.TotalHours < 1)
+            return Loc.T("time.minutes", Math.Max(1, (int)elapsed.TotalMinutes));
+
+        return Loc.T("time.hoursMinutes", (int)elapsed.TotalHours, elapsed.Minutes);
     }
 
     private static string FormatAgo(DateTime updatedAt)
     {
-        var s = (int)(DateTime.Now - updatedAt).TotalSeconds;
-        if (s < 10) return "ahora mismo";
-        if (s < 60) return $"hace {s} s";
-        if (s < 3600) return $"hace {s / 60} min";
-        return $"hace {s / 3600} h";
+        var seconds = (int)(DateTime.Now - updatedAt).TotalSeconds;
+        if (seconds < 10) return Loc.T("time.justNow");
+        if (seconds < 60) return Loc.T("time.secondsAgo", seconds);
+        if (seconds < 3600) return Loc.T("time.minutesAgo", seconds / 60);
+        return Loc.T("time.hoursAgo", seconds / 3600);
     }
 
-    // =====================================================================
-    //  Abrir el canal
-    // =====================================================================
+    // ===== Open the channel / Abrir el canal =====
     private void OpenRow(int rowIndex)
     {
         if (rowIndex < 0 || rowIndex >= _grid.RowCount) return;
@@ -355,16 +371,17 @@ public class LiveListForm : Form
 
     private static void OpenChannel(string login)
     {
-        // El login viene de Twitch, pero se valida antes de armar la dirección
+        // EN: The login comes from Twitch, but it is validated before building the address.
+        // ES: El login viene de Twitch, pero se valida antes de armar la dirección.
         if (!LoginRegex.IsMatch(login)) return;
 
         try
         {
-            Process.Start(new ProcessStartInfo($"https://www.twitch.tv/{login}") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo($"{TwitchUrls.Site}/{login}") { UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            LogService.Error("No se pudo abrir el canal en el navegador", ex);
+            LogService.Error("Could not open the channel in the browser", ex);
         }
     }
 }

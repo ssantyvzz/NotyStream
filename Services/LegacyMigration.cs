@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using System.Reflection;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Win32;
@@ -7,47 +6,47 @@ using Microsoft.Win32;
 namespace NotyStream.Services;
 
 /// <summary>
-/// MigraciÃ³n desde la versiÃ³n anterior de la app, que se llamaba TwitchNotifier: traslada la
-/// configuraciÃ³n, la sesiÃ³n y la cachÃ© a la carpeta nueva y mueve la entrada de "Iniciar con
-/// Windows". Puedes borrar este archivo (y su llamada en Program.cs) cuando nadie venga de esa versiÃ³n.
+/// EN: Migration from the app's previous name (see <see cref="AppInfo.LegacyName"/>): moves the settings,
+///     session and cache to the new data folder and moves the "Start with Windows" entry.
+///     You can delete this file (and its call in Program.cs) once nobody comes from that version.
+/// ES: Migración desde el nombre anterior de la app (ver <see cref="AppInfo.LegacyName"/>): traslada la
+///     configuración, la sesión y la caché a la carpeta nueva y mueve la entrada de «Iniciar con Windows».
+///     Puedes borrar este archivo (y su llamada en Program.cs) cuando nadie venga de esa versión.
 /// </summary>
 public static class LegacyMigration
 {
-    private const string OldName = "TwitchNotifier";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string MarkerFile = "migrated_from_legacy.txt";
 
-    /// <returns>false si hay que detener el arranque porque la versiÃ³n anterior sigue abierta.</returns>
+    /// <returns>
+    /// EN: false when startup must stop because the previous version is still running.
+    /// ES: false si hay que detener el arranque porque la versión anterior sigue abierta.
+    /// </returns>
     public static bool Run()
     {
         try
         {
-            var newName = Assembly.GetEntryAssembly()?.GetName().Name ?? "NotyStream";
             var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var oldDir = Path.Combine(appData, OldName);
-            var newDir = Path.Combine(appData, newName);
+            var oldDir = Path.Combine(appData, AppInfo.LegacyName);
+            var newDir = AppPaths.DataFolder;
 
             bool hasOldData = Directory.Exists(oldDir) && !File.Exists(Path.Combine(newDir, MarkerFile));
-            bool hasOldRunEntry = HasRunEntry(OldName);
+            bool hasOldRunEntry = HasRunEntry(AppInfo.LegacyName);
 
-            if (!hasOldData && !hasOldRunEntry) return true; // nada que migrar
+            if (!hasOldData && !hasOldRunEntry) return true; // EN: nothing to migrate / ES: nada que migrar
 
             if (LegacyAppIsRunning())
             {
-                MessageBox.Show(
-                    $"La versiÃ³n anterior de la app ({OldName}) estÃ¡ abierta.\n\n" +
-                    $"CiÃ©rrala desde su Ã­cono de la bandeja (clic derecho â†’ Salir) y vuelve a abrir {newName}. " +
-                    "Tus datos se migrarÃ¡n automÃ¡ticamente.",
-                    newName);
+                MessageBox.Show(Loc.T("migration.legacyRunning", AppInfo.LegacyName, AppInfo.Name), AppInfo.Name);
                 return false;
             }
 
             if (hasOldData) MigrateData(oldDir, newDir);
-            if (hasOldRunEntry) MigrateRunEntry(newName);
+            if (hasOldRunEntry) MigrateRunEntry();
         }
         catch (Exception ex)
         {
-            LogService.Error("Error al migrar desde la versiÃ³n anterior", ex);
+            LogService.Error("Error while migrating from the previous version", ex);
         }
 
         return true;
@@ -57,18 +56,21 @@ public static class LegacyMigration
     {
         try
         {
-            foreach (var p in Process.GetProcessesByName(OldName))
+            foreach (var process in Process.GetProcessesByName(AppInfo.LegacyName))
             {
-                p.Dispose();
+                process.Dispose();
                 return true;
             }
         }
-        catch { /* si no se puede comprobar, se sigue */ }
+        catch
+        {
+            // EN: If it cannot be checked, carry on. / ES: Si no se puede comprobar, se sigue.
+        }
 
         return false;
     }
 
-    // ----- Datos de %AppData% -----
+    // ===== Data in %AppData% / Datos de %AppData% =====
     private static void MigrateData(string oldDir, string newDir)
     {
         bool moved = false;
@@ -82,7 +84,7 @@ public static class LegacyMigration
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // AlgÃºn archivo en uso: se copia en su lugar
+                // EN: A file is in use: copy instead. / ES: Algún archivo en uso: se copia en su lugar.
             }
         }
 
@@ -90,13 +92,14 @@ public static class LegacyMigration
 
         FixSoundPath(oldDir, newDir);
 
-        // La marca evita volver a copiar (y resucitar archivos que borres a propÃ³sito, como el token)
+        // EN: The marker prevents copying again (and resurrecting files the user deleted on purpose, like the token).
+        // ES: La marca evita volver a copiar (y resucitar archivos que borres a propósito, como el token).
         File.WriteAllText(Path.Combine(newDir, MarkerFile),
-            $"Migrado desde {oldDir} el {DateTime.Now:yyyy-MM-dd HH:mm:ss}{Environment.NewLine}");
+            $"Migrated from {oldDir} on {DateTime.Now:yyyy-MM-dd HH:mm:ss}{Environment.NewLine}");
 
         LogService.Info(moved
-            ? $"Datos migrados: la carpeta {oldDir} pasÃ³ a ser {newDir}."
-            : $"Datos copiados desde {oldDir}. La carpeta anterior se conserva; puedes borrarla.");
+            ? $"Data migrated: the folder {oldDir} became {newDir}."
+            : $"Data copied from {oldDir}. The old folder was kept; you can delete it.");
     }
 
     private static void CopyMissing(string from, string to)
@@ -105,15 +108,18 @@ public static class LegacyMigration
 
         foreach (var file in Directory.EnumerateFiles(from))
         {
-            var dest = Path.Combine(to, Path.GetFileName(file));
-            if (!File.Exists(dest)) File.Copy(file, dest);
+            var destination = Path.Combine(to, Path.GetFileName(file));
+            if (!File.Exists(destination)) File.Copy(file, destination);
         }
 
-        foreach (var dir in Directory.EnumerateDirectories(from))
-            CopyMissing(dir, Path.Combine(to, Path.GetFileName(dir)));
+        foreach (var directory in Directory.EnumerateDirectories(from))
+            CopyMissing(directory, Path.Combine(to, Path.GetFileName(directory)));
     }
 
-    /// <summary>La ruta del sonido personalizado es absoluta y apuntaba a la carpeta anterior.</summary>
+    /// <summary>
+    /// EN: The custom sound path is absolute and pointed into the old folder.
+    /// ES: La ruta del sonido personalizado es absoluta y apuntaba a la carpeta anterior.
+    /// </summary>
     private static void FixSoundPath(string oldDir, string newDir)
     {
         try
@@ -133,11 +139,11 @@ public static class LegacyMigration
         }
         catch (Exception ex)
         {
-            LogService.Error("No se pudo actualizar la ruta del sonido", ex);
+            LogService.Error("Could not update the custom sound path", ex);
         }
     }
 
-    // ----- "Iniciar con Windows" -----
+    // ===== "Start with Windows" / «Iniciar con Windows» =====
     private static bool HasRunEntry(string name)
     {
         try
@@ -151,22 +157,23 @@ public static class LegacyMigration
         }
     }
 
-    private static void MigrateRunEntry(string newName)
+    private static void MigrateRunEntry()
     {
         var exe = Environment.ProcessPath;
 
-        // Solo se traslada si se ejecuta el programa instalado, no desde dotnet run ni desde bin\Debug
+        // EN: Only move it when running the installed program, not via dotnet run or from bin\Debug.
+        // ES: Solo se traslada si se ejecuta el programa instalado, no desde dotnet run ni desde bin\Debug.
         if (string.IsNullOrEmpty(exe)
-            || !Path.GetFileNameWithoutExtension(exe).Equals(newName, StringComparison.OrdinalIgnoreCase)
+            || !Path.GetFileNameWithoutExtension(exe).Equals(AppInfo.Name, StringComparison.OrdinalIgnoreCase)
             || exe.Contains(@"\bin\Debug\", StringComparison.OrdinalIgnoreCase)
             || exe.Contains(@"\bin\Release\", StringComparison.OrdinalIgnoreCase))
             return;
 
         using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-        if (key == null || key.GetValue(OldName) == null) return;
+        if (key == null || key.GetValue(AppInfo.LegacyName) == null) return;
 
-        key.SetValue(newName, $"\"{exe}\"");
-        key.DeleteValue(OldName, throwOnMissingValue: false);
-        LogService.Info("La entrada de inicio con Windows pasÃ³ a la versiÃ³n nueva.");
+        key.SetValue(AppInfo.Name, $"\"{exe}\"");
+        key.DeleteValue(AppInfo.LegacyName, throwOnMissingValue: false);
+        LogService.Info("The Windows startup entry was moved to the new version.");
     }
 }
