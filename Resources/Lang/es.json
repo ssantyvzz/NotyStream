@@ -2,7 +2,6 @@
   "app.alreadyRunning": "{0} ya se está ejecutando.\nBusca su ícono en la bandeja del sistema (flecha ^).",
   "app.startupError": "{0} - Error al iniciar",
   "setup.missingClientId": "Edita el archivo de configuración:\n{0}\n\nPon tu Client ID (y tu Client Secret si tu aplicación de Twitch es Confidential) y vuelve a abrir la app.",
-  "migration.legacyRunning": "La versión anterior de la app ({0}) está abierta.\n\nCiérrala desde su ícono de la bandeja (clic derecho → Salir) y vuelve a abrir {1}. Tus datos se migrarán automáticamente.",
   "tray.live": "En directo ahora",
   "tray.liveCount": "En directo ahora ({0})",
   "tray.tooltipLive": "{0} · {1} en directo",

@@ -12,10 +12,6 @@ public static class AppInfo
     // ES: Nombre visible. También da nombre a la carpeta de datos, la entrada de inicio de Windows y el mutex de instancia única.
     public const string Name = "NotyStream";
 
-    // EN: Previous name of the app; only the data migration uses it.
-    // ES: Nombre anterior de la app; solo lo usa la migración de datos.
-    public const string LegacyName = "TwitchNotifier";
-
     // EN: GitHub repository that publishes the releases ("user/repository"); used for update checks.
     // ES: Repositorio de GitHub donde se publican las versiones ("usuario/repositorio"); se usa para buscar actualizaciones.
     public const string GitHubRepo = "ssantyvzz/NotyStream";

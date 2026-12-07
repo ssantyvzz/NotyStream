@@ -25,8 +25,6 @@ internal static class Program
                 return;
             }
 
-            if (!LegacyMigration.Run()) return;
-
             ApplicationConfiguration.Initialize();
 
             // EN: Unexpected errors are logged instead of getting lost.
