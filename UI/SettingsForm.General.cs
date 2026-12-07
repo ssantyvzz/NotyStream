@@ -39,6 +39,7 @@ public partial class SettingsForm
 
         panel.Controls.Add(Lbl(Loc.T("general.languageSection"), bold: true));
         BuildLanguageList();
+        _language.SelectedIndexChanged += (_, _) => OnLanguageChosen();
         panel.Controls.Add(_language);
         panel.Controls.Add(Hint(Loc.T("general.languageHint")));
 
@@ -57,6 +58,36 @@ public partial class SettingsForm
 
         tab.Controls.Add(panel);
         return tab;
+    }
+
+    // EN: Applies and saves the language at once, then closes with Retry so the caller reopens the
+    //     window in the new language with the unsaved changes of the other tabs.
+    // ES: Aplica y guarda el idioma al instante y cierra con Retry para que quien lo abrió reabra la
+    //     ventana en el idioma nuevo con los cambios sin guardar de las otras pestañas.
+    private void OnLanguageChosen()
+    {
+        var code = (_language.SelectedItem as LanguageItem)?.Code ?? Loc.Auto;
+
+        BeginInvoke(() =>
+        {
+            try
+            {
+                CaptureResults();
+                ViewState = new SettingsViewState(
+                    WindowState == FormWindowState.Normal ? Bounds : RestoreBounds,
+                    _tabs?.SelectedIndex ?? 0);
+
+                _actions.SetLanguage(code);
+
+                LanguageChanged = true;
+                DialogResult = DialogResult.Retry;
+            }
+            catch (Exception ex)
+            {
+                LogService.Error("Could not apply the language", ex);
+                MessageBox.Show(this, ex.Message, AppInfo.Name);
+            }
+        });
     }
 
     private void BuildLanguageList()

@@ -23,7 +23,8 @@ public partial class TrayApplicationContext
                 GetPauseStatus: _pause.Describe,
                 SendTestNotification: SendTestNotificationAsync,
                 CheckUpdates: () => CheckUpdatesAsync(manual: true),
-                OpenUpdatePage: OpenUpdatePage);
+                OpenUpdatePage: OpenUpdatePage,
+                SetLanguage: ApplyLanguageNow);
 
             List<string> muted;
             lock (_mutedLock) muted = _muted.ToList();
@@ -42,10 +43,40 @@ public partial class TrayApplicationContext
                 Language = _settings.Language
             };
 
-            using var form = new SettingsForm(working, StartupService.IsEnabled(), _user.IsLoggedIn, actions);
+            // EN: Reopened (up to once per language change) carrying the unsaved draft of the previous window.
+            // ES: Se reabre (una vez por cada cambio de idioma) llevando el borrador sin guardar de la ventana anterior.
+            bool startup = StartupService.IsEnabled();
+            string? pendingSound = null;
+            SettingsViewState? view = null;
 
-            if (form.ShowDialog() == DialogResult.OK)
-                ApplySettings(form);
+            while (true)
+            {
+                using var form = new SettingsForm(working, startup, _user.IsLoggedIn, actions, pendingSound, view);
+                var result = form.ShowDialog();
+
+                if (result == DialogResult.OK)
+                {
+                    ApplySettings(form);
+                    break;
+                }
+
+                if (!form.LanguageChanged) break; // EN: Cancel / ES: Cancelar
+
+                working = new AppSettings
+                {
+                    IntervalSeconds = form.IntervalSeconds,
+                    SoundEnabled = form.SoundEnabled,
+                    CustomSoundPath = working.CustomSoundPath,
+                    SoundChoice = form.SoundChoice,
+                    MutedChannels = form.MutedChannels,
+                    NotifyAfterPause = form.NotifyAfterPause,
+                    CheckUpdates = form.CheckUpdates,
+                    Language = form.Language
+                };
+                startup = form.StartWithWindows;
+                pendingSound = form.NewSoundSource;
+                view = form.ViewState;
+            }
         }
         catch (Exception ex)
         {
@@ -160,4 +191,23 @@ public partial class TrayApplicationContext
             _notifier.ConfigureSound(true, SoundCatalog.Windows, null);
         }
     }
+
+    /// <summary>
+    /// EN: Applies and saves the language immediately (called from the open settings window).
+    ///     _settings only holds confirmed values, so saving it here never leaks unsaved changes.
+    /// ES: Aplica y guarda el idioma al instante (lo llama la ventana de configuración abierta).
+    ///     _settings solo contiene valores confirmados, así que guardarlo aquí no filtra cambios sin guardar.
+    /// </summary>
+    private void ApplyLanguageNow(string code)
+    {
+        _settings.Language = code;
+        Loc.SetLanguage(code);
+        _storage.SaveSettings(_settings);
+
+        // EN: The open live list keeps the old language: close it; it reopens in the new one.
+        // ES: La lista de directos abierta conserva el idioma anterior: se cierra y se reabre en el nuevo.
+        _liveForm?.Close();
+        ApplyMenuTexts();
+    }
+
 }

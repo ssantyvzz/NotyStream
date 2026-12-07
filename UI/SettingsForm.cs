@@ -15,7 +15,14 @@ public record SettingsActions(
     Func<string> GetPauseStatus,
     Func<Task> SendTestNotification,
     Func<Task<UpdateOutcome>> CheckUpdates,
-    Action OpenUpdatePage);
+    Action OpenUpdatePage,
+    Action<string> SetLanguage);   // EN: applies and saves the language right away / ES: aplica y guarda el idioma al instante
+
+/// <summary>
+/// EN: Window position, size and active tab, kept so the form can be reopened in the same place.
+/// ES: Posición, tamaño y pestaña activa de la ventana, para reabrirla en el mismo sitio.
+/// </summary>
+public record SettingsViewState(Rectangle Bounds, int TabIndex);
 
 /// <summary>
 /// EN: Settings window. It works on a copy of the settings: nothing changes unless the user saves.
@@ -28,6 +35,8 @@ public partial class SettingsForm : Form
     private readonly AppSettings _settings;
     private readonly bool _isLoggedIn;
     private readonly SettingsActions _actions;
+    private TabControl? _tabs;
+    private readonly SettingsViewState? _restoreView;
 
     // ===== Results, read when the dialog returns OK / Resultados, se leen si el diálogo devuelve OK =====
     public int IntervalSeconds { get; private set; }
@@ -40,11 +49,22 @@ public partial class SettingsForm : Form
     public bool CheckUpdates { get; private set; }
     public string Language { get; private set; }
 
-    public SettingsForm(AppSettings settings, bool startWithWindows, bool isLoggedIn, SettingsActions actions)
+    // EN: True when the dialog closed only because the language changed (the caller reopens it).
+    // ES: True si el diálogo se cerró solo porque cambió el idioma (quien lo abre lo vuelve a abrir).
+    public bool LanguageChanged { get; private set; }
+    public SettingsViewState? ViewState { get; private set; }
+
+    public SettingsForm(AppSettings settings, bool startWithWindows, bool isLoggedIn, SettingsActions actions, 
+        string? pendingSoundSource = null, SettingsViewState? restoreView = null)
     {
         _settings = settings;
         _isLoggedIn = isLoggedIn;
         _actions = actions;
+        _restoreView = restoreView;
+
+        // EN: A .wav chosen before the language change and not saved yet.
+        // ES: Un .wav elegido antes de cambiar el idioma y aún sin guardar.
+        _pendingSource = string.IsNullOrWhiteSpace(pendingSoundSource) ? null : pendingSoundSource;
 
         _mutedInitial = new HashSet<string>(settings.MutedChannels.Select(m => m.Trim().ToLower()));
         _unknownMuted = new HashSet<string>(_mutedInitial); // EN: until the list loads, all are kept / ES: hasta cargar la lista, se conservan todos
@@ -83,6 +103,14 @@ public partial class SettingsForm : Form
         MinimumSize = new Size(480, 520);
         StartPosition = FormStartPosition.CenterScreen;
 
+        // EN: Reopened after a language change: restore the previous position and size.
+        // ES: Reabierta tras cambiar el idioma: se restauran la posición y el tamaño anteriores.
+        if (_restoreView != null)
+        {
+            StartPosition = FormStartPosition.Manual;
+            Bounds = _restoreView.Bounds;
+        }
+
         try
         {
             var icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
@@ -99,6 +127,12 @@ public partial class SettingsForm : Form
         tabs.TabPages.Add(BuildSoundTab());
         tabs.TabPages.Add(BuildAccountTab());
         tabs.TabPages.Add(BuildAboutTab());
+        _tabs = tabs;
+
+        // EN: Go back to the tab the user was on.
+        // ES: Se vuelve a la pestaña en la que estaba el usuario.
+        if (_restoreView != null && _restoreView.TabIndex >= 0 && _restoreView.TabIndex < tabs.TabPages.Count)
+            tabs.SelectedIndex = _restoreView.TabIndex;
 
         var bottom = new FlowLayoutPanel
         {
@@ -186,6 +220,14 @@ public partial class SettingsForm : Form
     // ===== Save / Guardar =====
     private void SaveAndClose()
     {
+        CaptureResults();
+        DialogResult = DialogResult.OK;
+    }
+
+    // EN: Copies the state of the controls into the result properties (used by Save and by the language reopen).
+    // ES: Copia el estado de los controles a las propiedades de resultado (lo usan Guardar y la reapertura por idioma).
+    private void CaptureResults()
+    {
         IntervalSeconds = (int)_interval.Value;
         StartWithWindows = _startup.Checked;
         NotifyAfterPause = _notifyAfterPause.Checked;
@@ -199,7 +241,6 @@ public partial class SettingsForm : Form
             ? _all.Where(r => !r.Notify).Select(r => r.Login)
                 .Concat(_unknownMuted).Distinct().OrderBy(x => x).ToList()
             : _mutedInitial.OrderBy(x => x).ToList();
-
-        DialogResult = DialogResult.OK;
+            
     }
 }

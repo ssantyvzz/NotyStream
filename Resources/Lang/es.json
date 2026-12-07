@@ -89,7 +89,7 @@
   "general.startup": "Iniciar con Windows",
   "general.languageSection": "Idioma",
   "general.language.auto": "Automático (idioma del sistema)",
-  "general.languageHint": "El idioma cambia al guardar. Los cuadros de diálogo del sistema siguen el idioma de Windows.",
+  "general.languageHint": "El idioma se aplica y se guarda al instante; los demás cambios requieren Guardar. Los cuadros de diálogo del sistema siguen el idioma de Windows.",
   "general.pauseSection": "Pausar avisos",
   "general.pause30": "30 min",
   "general.pause60": "1 hora",

@@ -89,7 +89,7 @@
   "general.startup": "Start with Windows",
   "general.languageSection": "Language",
   "general.language.auto": "Automatic (system language)",
-  "general.languageHint": "The language changes when you save. System dialogs follow the Windows language.",
+  "general.languageHint": "The language is applied and saved immediately; other changes still need Save. System dialogs follow the Windows language.",
   "general.pauseSection": "Pause notifications",
   "general.pause30": "30 min",
   "general.pause60": "1 hour",
